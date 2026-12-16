@@ -1,0 +1,126 @@
+/* mini-family 家族族谱 - 基础样式（沿用 web-calendar 米黄纸质基调） */
+:root {
+  --bg: #f5eedd;
+  --card: #fffdf5;
+  --ink: #4a4234;
+  --ink-light: #8d8271;
+  --accent: #c5433c;
+  --border: #e0d6c2;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ===== 顶部工具栏 ===== */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.toolbar h1 { font-size: 18px; }
+
+.toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.toolbar-controls button,
+.toolbar-controls select {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.toolbar-controls button:hover { border-color: var(--accent); color: var(--accent); }
+
+.toolbar-sep { width: 1px; height: 18px; background: var(--border); }
+
+/* ===== 主内容区 ===== */
+#main {
+  flex: 1;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.placeholder-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 40px 48px;
+  text-align: center;
+  max-width: 480px;
+}
+
+.placeholder-icon { font-size: 48px; margin-bottom: 12px; }
+.placeholder-card h2 { font-size: 20px; margin-bottom: 10px; }
+.placeholder-card p { color: var(--ink-light); font-size: 14px; margin-bottom: 16px; }
+
+.placeholder-list {
+  list-style: none;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink-light);
+}
+.placeholder-list li { padding: 4px 0; }
+.placeholder-list li::before { content: "· "; color: var(--accent); }
+
+/* ===== 数据版本号：固定在页面右下角 ===== */
+.data-ver {
+  position: fixed;
+  right: 8px;
+  bottom: 6px;
+  font-size: 10px;
+  color: #c4bda9;
+  z-index: 50;
+  pointer-events: none;
+}
+
+/* ===== 手机/窄屏适配 ===== */
+@media (max-width: 600px) {
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .toolbar h1 { font-size: 15px; }
+  .toolbar-controls {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .toolbar-controls::-webkit-scrollbar { display: none; }
+  .toolbar-controls button,
+  .toolbar-controls select {
+    flex: none;
+    white-space: nowrap;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .toolbar-sep { display: none; }
+}

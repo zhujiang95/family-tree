@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.zhujiang.minifamily"
-    android:versionCode="1"
-    android:versionName="0.1">
+    android:versionCode="2"
+    android:versionName="1.0.0">
 
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
 
   <application
-      android:label="家族族谱"
+      android:label="小家族"
       android:icon="@mipmap/ic_launcher"
       android:supportsRtl="true">
     <activity android:name=".MainActivity" android:exported="true">

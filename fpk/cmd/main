@@ -1,0 +1,73 @@
+#!/bin/bash
+# 小家族 启停控制：以 server.py 托管家谱页面 + /api/data 共享数据接口
+APPDEST="${TRIM_APPDEST:-/var/apps/minifamily/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/minifamily/var}"
+WWWDIR="$APPDEST"
+PORT="${TRIM_SERVICE_PORT:-8093}"
+PID_FILE="$PKGVAR/app.pid"
+LOG_FILE="$PKGVAR/app.log"
+
+mkdir -p "$PKGVAR"
+
+find_python() {
+  if [ -x /var/apps/python312/target/bin/python3 ]; then
+    echo /var/apps/python312/target/bin/python3
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    command -v python3
+    return 0
+  fi
+  return 1
+}
+
+is_running() {
+  [ -f "$PID_FILE" ] || return 1
+  kill -0 "$(cat "$PID_FILE")" 2>/dev/null
+}
+
+start_server() {
+  PY="$(find_python)" || {
+    echo "未找到可用的 python3，请先在应用中心安装 Python3.12 运行时" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    exit 1
+  }
+  if is_running; then
+    exit 0
+  fi
+  # 端口占用检查
+  if "$PY" -c "import socket;s=socket.socket();s.settimeout(1);exit(0 if s.connect_ex(('127.0.0.1',$PORT))==0 else 1)" 2>/dev/null; then
+    echo "端口 $PORT 已被其他程序占用" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    exit 1
+  fi
+  nohup env TRIM_WWW="$WWWDIR" TRIM_PKGVAR="$PKGVAR" TRIM_SERVICE_PORT="$PORT" \
+    "$PY" "$APPDEST/server.py" >>"$LOG_FILE" 2>&1 &
+  echo $! > "$PID_FILE"
+  sleep 1
+  if ! is_running; then
+    echo "服务启动失败，详见 $LOG_FILE" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    exit 1
+  fi
+  exit 0
+}
+
+stop_server() {
+  if is_running; then
+    kill "$(cat "$PID_FILE")" 2>/dev/null
+    sleep 1
+    kill -9 "$(cat "$PID_FILE")" 2>/dev/null
+  fi
+  rm -f "$PID_FILE"
+  exit 0
+}
+
+case "$1" in
+  start) start_server ;;
+  stop) stop_server ;;
+  status)
+    if is_running; then
+      exit 0
+    else
+      exit 3
+    fi ;;
+  *) echo "用法: $0 {start|stop|status}"; exit 1 ;;
+esac

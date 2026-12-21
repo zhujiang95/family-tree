@@ -1,0 +1,17 @@
+[
+  {
+    "stepTitle": "卸载选项",
+    "items": [
+      {
+        "type": "select",
+        "field": "wizard_data_action",
+        "label": "NAS 上的家谱数据如何处理",
+        "initValue": "keep",
+        "options": [
+          { "label": "保留数据（推荐，重装后自动恢复）", "value": "keep" },
+          { "label": "删除全部家谱数据", "value": "delete" }
+        ]
+      }
+    ]
+  }
+]

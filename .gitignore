@@ -7,3 +7,21 @@ dist/
 
 # 签名密钥
 *.keystore
+
+# 本地测试产物
+.tmp-crops/
+.tmp-recrop/
+
+# 服务端运行时数据（python server.py 同步写入）
+docker-data/
+
+# fpk 打包同步产物（build-fpk.ps1 由源码生成）
+fpk/app/index.html
+fpk/app/server.py
+fpk/app/css/
+fpk/app/js/
+fpk/app/data/
+fpk/app/ui/images/
+fpk/ICON.PNG
+fpk/ICON_256.PNG
+*.fpk

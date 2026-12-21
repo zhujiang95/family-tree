@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 
 # Android SDK location (shared with web-calendar, run its setup first if missing)
 $SdkRoot = 'D:\dev\Codes\zhujiang.code\.android-sdk'
-$JavaHome = 'C:\Users\Administrator\AppData\Roaming\Trae CN\User\globalStorage\pleiades.java-extension-pack-jdk\java\17'
+$JavaHome = 'C:\Users\Administrator\AppData\Roaming\Trae CN\User\globalStorage\pleiades.java-extension-pack-jdk\java\21'
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path   # android dir
 $Out = Join-Path $Root 'build'
@@ -28,7 +28,7 @@ Copy-Item (Join-Path $WebRoot 'js') "$Assets\js" -Recurse -Force
 
 # 2. Compile Java -> class -> dex
 Write-Host "Compiling MainActivity..."
-javac -encoding UTF-8 -classpath $AndroidJar -d "$Out\obj" (Join-Path $Root 'java\com\zhujiang\minifamily\MainActivity.java')
+javac --release 8 -parameters -encoding UTF-8 -classpath $AndroidJar -d "$Out\obj" (Join-Path $Root 'java\com\zhujiang\minifamily\MainActivity.java')
 & "$BT\d8.bat" --release --lib $AndroidJar --output "$Out\dex" (Get-ChildItem "$Out\obj" -Recurse -Filter *.class).FullName
 
 # 3. Package manifest + assets -> unsigned APK
@@ -54,7 +54,7 @@ if (!(Test-Path $Keystore)) {
     -storepass family123 -keypass family123 `
     -dname "CN=Mini Family" -keyalg RSA -keysize 2048 -validity 10000
 }
-$Apk = Join-Path $Dist 'mini-family-v0.1.apk'
+$Apk = Join-Path $Dist 'mini-family-v1.2.0.apk'
 & "$BT\apksigner.bat" sign --ks $Keystore --ks-pass pass:family123 `
     --ks-key-alias family --out $Apk $Aligned
 

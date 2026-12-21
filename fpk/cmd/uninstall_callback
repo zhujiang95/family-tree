@@ -1,0 +1,7 @@
+#!/bin/bash
+# 卸载后：按卸载向导选择处理 NAS 上的家谱数据（默认保留）
+PKGVAR="${TRIM_PKGVAR:-/var/apps/minifamily/var}"
+if [ "${wizard_data_action:-keep}" = "delete" ]; then
+  rm -f "$PKGVAR/data.json" "$PKGVAR/app.pid" "$PKGVAR/app.log"
+fi
+exit 0

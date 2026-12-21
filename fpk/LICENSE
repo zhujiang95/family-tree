@@ -1,0 +1,7 @@
+小家族 (minifamily)
+Copyright (c) 2026 zhujiang95
+
+MIT License
+本应用为纯本地应用：不收集、不上传任何用户数据。
+家谱数据集中保存在 NAS 本地应用数据目录内，
+浏览器端仅缓存于访问设备的 localStorage。

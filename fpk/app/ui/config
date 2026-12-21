@@ -1,0 +1,13 @@
+{
+  ".url": {
+    "minifamily.Application": {
+      "title": "小家族",
+      "icon": "images/icon-{0}.png",
+      "type": "url",
+      "protocol": "http",
+      "port": "8093",
+      "url": "/",
+      "allUsers": true
+    }
+  }
+}

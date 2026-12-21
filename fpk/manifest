@@ -1,0 +1,14 @@
+appname=minifamily
+version=1.2.2
+display_name=小家族
+desc=朱氏家族族谱：族谱树、成员档案、生活相册（每成员最多10张照片）。数据集中保存在 NAS，全家多端共享编辑，纯本地运行无需登录。
+platform=all
+source=thirdparty
+maintainer=zhujiang95
+distributor=zhujiang95
+service_port=8093
+checkport=true
+os_min_version=1.1.0
+desktop_uidir=ui
+desktop_applaunchname=minifamily.Application
+ctl_stop=true

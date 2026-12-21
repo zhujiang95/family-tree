@@ -1,4 +1,4 @@
-/* mini-family 小家族 - 应用入口与交互
+﻿/* mini-family 族谱 - 应用入口与交互
  * 视图：树谱(拖拽/缩放/筛选) · 册谱 · 发现 · 我的
  * 弹层：成员详情 / 编辑表单 / 搜索 / 确认框 / Toast
  * 备份导出：AndroidBridge.saveBackup(json, fileName)
@@ -685,7 +685,7 @@
       syncCard +
       '<div class="me-card">' +
       '<div class="mc-head">关于</div>' +
-      '<div class="me-about">小家族 v' + VERSION + '<br>' +
+      '<div class="me-about">族谱 v' + VERSION + '<br>' +
       '轻量族谱应用 · 可选服务器多端同步，未配置时仅存本机<br>' +
       '备份文件命名：日期_版本号.json<br>' +
       'APK 端备份写入应用私有目录 bak/ 文件夹</div>' +

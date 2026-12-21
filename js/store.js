@@ -1,4 +1,4 @@
-/* mini-family 小家族 - 数据存储层
+﻿/* mini-family 族谱 - 数据存储层
  * 数据持久化：localStorage（key 前缀 mf_）
  * 数据模型：
  *   person = { id, name, gender:'male'|'female', birth, death, phone, order, note,

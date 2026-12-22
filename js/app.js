@@ -1205,6 +1205,12 @@
 
   /* ================= 搜索 ================= */
 
+  // 宿主小家庭环境（../../js/host.js 提供的 window.XJ）才显示「返回主页」按钮
+  if (typeof window.XJ !== 'undefined') {
+    $('btnHome').style.display = '';
+    $('btnHome').addEventListener('click', function () { location.href = '../../index.html'; });
+  }
+
   $('btnSearch').addEventListener('click', function () {
     $('searchMask').classList.add('show');
     $('searchInput').value = '';

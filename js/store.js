@@ -43,6 +43,8 @@ window.MF = window.MF || {};
       if (m && m.ver && typeof m.ts === 'number') store.meta = m;
     } catch (e) { /* 忽略 */ }
     if (store.meta.dirty === undefined) store.meta.dirty = false; // 旧版 meta 补字段
+    // 刷新后恢复「刚清空且未同步」状态（dirty + 空），否则清空会被远端旧数据回灌
+    if (store.meta.dirty && store.count() === 0) clearedSinceSync = true;
     store.recompute();
     // 存量迁移：老用户没有版本号，补一个新时间戳，连接服务器后即可把已有数据推上去
     if (!store.meta.ver) store.bump();
@@ -411,7 +413,16 @@ window.MF = window.MF || {};
       var first = Object.keys(normalized.persons)[0];
       normalized.centerId = first;
     }
-    store.data = normalized;
+    // 并集合并进现有数据（不再整库覆盖）：同 id 以导入为准，导入独有的新增，本地独有的保留
+    var ids = Object.keys(normalized.persons);
+    for (var i = 0; i < ids.length; i++) {
+      store.data.persons[ids[i]] = normalized.persons[ids[i]];
+    }
+    store.data.demo = false; // 导入真实数据后退出示例模式
+    if (!store.data.familyName) store.data.familyName = normalized.familyName; // 本地为空才取导入的家族名
+    if (!store.data.centerId || !store.data.persons[store.data.centerId]) {
+      store.data.centerId = normalized.centerId; // 本地为空（或已失效）才取导入的视图中心
+    }
     store.save();
     store.recompute();
     store.bump();
@@ -423,7 +434,9 @@ window.MF = window.MF || {};
       store.data = normalize(demoData);
       store.data.demo = true;
     } else {
+      // 显式清空（用户点「清空」）：标记清空未同步，空数据也要推送覆盖服务器，防止 NAS 旧数据回灌
       store.data = { familyName: '我的家族', centerId: '', persons: {}, demo: false };
+      clearedSinceSync = true;
     }
     store.save();
     store.recompute();
@@ -492,6 +505,7 @@ window.MF = window.MF || {};
   var META_KEY = 'mf_meta_v1';  // 数据版本号 { ver, ts, dirty }
   var SECTION = 'tree.data';    // 小家庭服务器上的分区名（tree. 前缀命名空间）
   var remote = { on: false, lastSeq: 0, seen: false, pollTimer: null, pushTimer: null };
+  var clearedSinceSync = false; // 本端刚执行过「显式清空」且尚未推送到服务器：期间空数据也要推送，防止旧数据回灌
 
   store.meta = { ver: '', ts: 0, dirty: false };
   store.remote = remote;
@@ -597,10 +611,17 @@ window.MF = window.MF || {};
       .catch(function () { /* 无服务端或网络异常：保持本地模式，等待下个周期 */ });
   }
 
+  // meta（版本号/dirty 标记）单独落盘，避免刷新后状态残留或误判
+  function persistMeta() {
+    try { localStorage.setItem(META_KEY, JSON.stringify(store.meta)); } catch (e) { /* 忽略 */ }
+  }
+
   function push() {
-    // 示例数据/空数据不推送，避免新设备覆盖服务器真实数据
-    if (store.data.demo || store.count() === 0) {
+    // 示例数据不推送；空数据仅在非「刚清空」状态下不推送，避免新设备覆盖服务器真实数据，
+    // 同时保证用户显式清空能以空数据推送覆盖服务器，而非被远端旧数据回灌
+    if (store.data.demo || (store.count() === 0 && !clearedSinceSync)) {
       store.meta.dirty = false;
+      persistMeta();
       return Promise.resolve();
     }
     var sections = {};
@@ -617,6 +638,8 @@ window.MF = window.MF || {};
       remote.on = true;
       if (res.seqs && res.seqs[SECTION]) remote.lastSeq = res.seqs[SECTION];
       store.meta.dirty = false;
+      clearedSinceSync = false; // 清空已成功同步，恢复正常空数据守卫
+      persistMeta(); // dirty 落盘，避免刷新后残留导致反复无效推送
     }).catch(function () { /* 推送失败静默：dirty 保留，网络恢复后由轮询补推 */ });
   }
 

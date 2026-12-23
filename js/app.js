@@ -7,7 +7,7 @@
   'use strict';
 
   var S = MF.store;
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
   var ALBUM_MAX = 10;               // 生活相册上限（与 store.js 保持一致）
   var DEATH_UNKNOWN = '0000-00-00'; // 已故但日期不详的占位值
 
@@ -1269,6 +1269,10 @@
 
   function boot() {
     document.getElementById('dataVer').textContent = 'v' + VERSION;
+    // 首次运行判定：mf_meta_v1 尚不存在才算首次。必须在 S.load() 之前读取——
+    // S.load 内部会对无版本号 meta 执行 bump 并把 mf_meta_v1 写入 localStorage，之后判永远非首次
+    var firstRun = false;
+    try { firstRun = !localStorage.getItem('mf_meta_v1'); } catch (e) { /* 忽略 */ }
     S.load();
     S.onQuota = function () { toast('存储空间不足，建议导出备份或删除部分照片'); };
     $('fPhotoFile').addEventListener('change', function (e) {
@@ -1298,8 +1302,10 @@
       m.classList.remove('show');
       setTimeout(function () { m.hidden = true; $('photoBig').src = ''; }, 220);
     });
-    if (!S.count()) {
-      S.reset(S.demoData()); // 首次运行载入示例家族
+    // 仅首次运行自动载入示例家族；已用过/清空过的设备即使数据为空也保持空，
+    // 避免「清空后刷新又出现示例数据」的误会（载示例不置 clearedSinceSync，与同步逻辑互不干扰）
+    if (firstRun && !S.count()) {
+      S.reset(S.demoData());
     }
     S.onChange = function () {
       renderHeader();

@@ -854,3 +854,22 @@ body:not([data-view="tree"]) .topbar-tools { visibility: hidden; pointer-events:
   .segmented button { padding: 5px 9px; font-size: 11px; }
   .stat-grid { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ===== 暗夜模式专项覆盖 =====
+   通用变量（--bg/--surface/--ink/--line/--*-soft/--male-bg 等）由 theme-dark.css 统一重映射，
+   此处仅补少量硬编码色：暗色下刺眼的浅色块 / 失去对比度的深色文字，保持克制。 */
+html[data-theme="dark"] #genRail {
+  background: linear-gradient(90deg, rgba(30, 33, 30, .95) 62%, rgba(30, 33, 30, 0));
+}
+html[data-theme="dark"] .book-title { color: var(--ink); }
+html[data-theme="dark"] .mode-chip { color: #e39a6a; border-color: #6e5342; }
+html[data-theme="dark"] .mode-chip.demo { background: #37334d; border-color: #514c73; color: #c3baea; }
+html[data-theme="dark"] .m-kin,
+html[data-theme="dark"] .r-tag.cake { color: #e39a6a; }
+html[data-theme="dark"] .tnode.male .t-avatar { background: #2e4a68; color: #9cc3ea; }
+html[data-theme="dark"] .tnode.female .t-avatar { background: #5b3350; color: #e7a5cd; }
+html[data-theme="dark"] .tnode.dead { border-color: #4a463c; }
+html[data-theme="dark"] .tnode.dead .t-avatar { background: #3a372f; }
+html[data-theme="dark"] .tnode.male .t-name { color: #7fa9d8; }
+html[data-theme="dark"] .tnode.female .t-name { color: #d78ab8; }
+html[data-theme="dark"] .f-switch { background: #514a3c; }

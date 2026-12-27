@@ -1,11 +1,11 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#33705f">
   <title>族谱</title>
-  <link rel="stylesheet" href="css/style.css?v=20261223a">
+  <link rel="stylesheet" href="css/style.css?v=20261227b">
   <!-- 暗夜模式：先加载主题脚本（恢复上次主题，避免闪烁），再叠加暗色变量覆盖 -->
   <script src="../../js/theme.js"></script>
   <link rel="stylesheet" href="../../css/theme-dark.css?v=1.0.1">
@@ -112,6 +112,27 @@
     </div>
   </div>
 
+  <!-- 族谱管理弹层（多族谱切换 / 新增） -->
+  <div class="sheet-mask" id="famMask">
+    <div class="sheet" id="sheetFam">
+      <div id="famBody"></div>
+    </div>
+  </div>
+
+  <!-- 中心人物选择弹层（按设备独立） -->
+  <div class="sheet-mask" id="centerMask">
+    <div class="sheet" id="sheetCenter">
+      <div id="centerBody"></div>
+    </div>
+  </div>
+
+  <!-- 五服关系表弹层（以中心人物为基准） -->
+  <div class="sheet-mask" id="fuMask">
+    <div class="sheet" id="sheetFu">
+      <div id="fuBody"></div>
+    </div>
+  </div>
+
   <!-- 搜索浮层 -->
   <div class="search-mask" id="searchMask">
     <div class="search-panel">
@@ -146,9 +167,9 @@
   <div class="data-ver" id="dataVer">v1.0.0</div>
 
   <!-- 集成模式：被小家庭宿主加载时提供 window.XJ（统一服务器配置/应用名）；独立部署时 404 静默跳过 -->
-  <script src="../../js/host.js?v=1.5.0"></script>
-  <script src="js/store.js?v=20261223a"></script>
-  <script src="js/tree.js?v=20261223a"></script>
-  <script src="js/app.js?v=20261223a"></script>
+  <script src="../../js/host.js?v=1.9.0"></script>
+  <script src="js/store.js?v=20261227b"></script>
+  <script src="js/tree.js?v=20261227b"></script>
+  <script src="js/app.js?v=20261227b"></script>
 </body>
 </html>

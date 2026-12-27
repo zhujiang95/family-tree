@@ -1,4 +1,4 @@
-﻿/* mini-family 族谱 - 应用入口与交互
+/* mini-family 族谱 - 应用入口与交互
  * 视图：树谱(拖拽/缩放/筛选) · 册谱 · 发现 · 我的
  * 弹层：成员详情 / 编辑表单 / 搜索 / 确认框 / Toast
  * 备份导出：AndroidBridge.saveBackup(json, fileName)
@@ -7,7 +7,7 @@
   'use strict';
 
   var S = MF.store;
-  var VERSION = '1.3.0';
+  var VERSION = '1.4.0';
   var ALBUM_MAX = 10;               // 生活相册上限（与 store.js 保持一致）
   var DEATH_UNKNOWN = '0000-00-00'; // 已故但日期不详的占位值
 
@@ -132,6 +132,20 @@
           Object.keys(desc).forEach(function (d) { acc[d] = true; });
         });
         Object.keys(acc).forEach(function (id) { if (S.get(id)) set[id] = S.get(id); });
+        // 跨家婚配联动：把集内成员的配偶并入（显式 spouses + 共同子女推断的另一亲），
+        // 使母系树能看到女婿/儿媳及联姻支线（如段家树中的朱思成、周娜娜）
+        var extra = {};
+        S.all().forEach(function (c) {
+          if (c.fatherId && acc[c.fatherId] && c.motherId && S.get(c.motherId)) extra[c.motherId] = true;
+          if (c.motherId && acc[c.motherId] && c.fatherId && S.get(c.fatherId)) extra[c.fatherId] = true;
+        });
+        Object.keys(acc).forEach(function (id) {
+          var p = S.get(id);
+          (p && p.spouses || []).forEach(function (s) {
+            if (s && s.id && S.get(s.id)) extra[s.id] = true;
+          });
+        });
+        Object.keys(extra).forEach(function (id) { if (!set[id]) set[id] = S.get(id); });
         if (!Object.keys(set).length) return allSet();
         return set;
       }
@@ -176,9 +190,9 @@
     linksSvg.setAttribute('width', L.width);
     linksSvg.setAttribute('height', L.height);
     var paths = L.links.map(function (lk) {
-      var stroke = lk.type === 'marry' ? '#c8bfa9' : '#b7c9bd';
-      var w = lk.type === 'marry' ? 1.4 : 1.6;
-      var dash = lk.type === 'marry' ? ' stroke-dasharray="4 3"' : '';
+      var stroke = lk.type === 'marry-x' ? '#c98ba6' : (lk.type === 'marry' ? '#c8bfa9' : '#b7c9bd');
+      var w = lk.type === 'marry' || lk.type === 'marry-x' ? 1.4 : 1.6;
+      var dash = lk.type === 'marry' ? ' stroke-dasharray="4 3"' : (lk.type === 'marry-x' ? ' stroke-dasharray="2 4"' : '');
       return '<path d="' + lk.d + '" fill="none" stroke="' + stroke + '" stroke-width="' + w + '"' + dash + '/>';
     });
     linksSvg.innerHTML = paths.join('');
@@ -210,7 +224,7 @@
   }
 
   function renderHeader() {
-    $('familySub').textContent = S.data.familyName || '未命名家族';
+    $('familySub').textContent = S.familyName() || '未命名家族';
   }
 
   /* ---------- 平移 / 缩放 ---------- */
@@ -510,15 +524,35 @@
     var inSet = {};
     all.forEach(function (p) { inSet[p.id] = true; });
     function isBlood(p) { return (p.fatherId && inSet[p.fatherId]) || (p.motherId && inSet[p.motherId]); }
+    // 配偶挂靠：非血脉成员挂首位谱内配偶；双血统夫妻妻随夫（挂靠方在原生家只显示本人卡片）
+    var anchor = {};
+    all.forEach(function (p) {
+      if (isBlood(p)) return;
+      var sps = S.spouseList(p).filter(function (sp) { return inSet[sp.id]; });
+      if (sps.length) anchor[p.id] = sps[0].id;
+    });
+    all.forEach(function (p) {
+      if (!isBlood(p) || anchor[p.id]) return;
+      S.spouseList(p).forEach(function (sp) {
+        if (!inSet[sp.id] || anchor[sp.id]) return;
+        if (isBlood(sp) && p.gender === 'female' && sp.gender === 'male') anchor[p.id] = sp.id;
+      });
+    });
+    Object.keys(anchor).forEach(function (k) { // 挂靠链追到最终宿主
+      var host = anchor[k], hops = 0;
+      while (anchor[host] && hops++ < 10) host = anchor[host];
+      anchor[k] = host;
+    });
     function chip(p, genTag) {
       var cls = 'bchip ' + p.gender + (p.death ? ' dead' : '');
       var gen = genTag ? '<span class="b-gen">' + genCN(S.genOf(p.id)) + '世</span>' : '';
       return '<span class="' + cls + '" data-id="' + p.id + '"><span class="b-avatar">' + avInner(p) + '</span><span class="b-name">' + esc(p.name) + '</span>' + gen + '</span>';
     }
     function unitHTML(p, visited, depth) {
-      if (visited[p.id]) return '';
+      if (visited[p.id]) return chip(p, false); // 已在他处渲染：补一张本人卡片（挂靠方叶子）
       visited[p.id] = true;
-      var spouses = S.spouseList(p).filter(function (sp) { return !visited[sp.id] && !isBlood(sp); });
+      if (anchor[p.id] && isBlood(p)) return chip(p, depth === 0); // 挂靠方：家庭随夫单元，原生家仅显示本人
+      var spouses = S.spouseList(p).filter(function (sp) { return !visited[sp.id] && anchor[sp.id] === p.id; });
       spouses.forEach(function (sp) { visited[sp.id] = true; });
       var kids = S.childrenOf(p.id).filter(function (k) { return !visited[k.id]; });
       var row = chip(p, depth === 0);
@@ -529,14 +563,14 @@
     }
     var visited = {};
     var body = '';
-    all.filter(function (p) { return !isBlood(p); }).forEach(function (p) {
+    all.filter(function (p) { return !isBlood(p) && !anchor[p.id]; }).forEach(function (p) {
       if (visited[p.id]) return;
       body += unitHTML(p, visited, 0);
     });
 
     wrap.innerHTML =
       '<div class="book">' +
-      '<div class="book-title">' + esc(S.data.familyName) + '族谱</div>' +
+      '<div class="book-title">' + esc(S.familyName()) + '族谱</div>' +
       '<div class="book-sub">共 ' + st.total + ' 人 · ' + st.gens + ' 世 · 男 ' + st.male + ' 女 ' + st.female + '</div>' +
       '<div class="gen-strip">' + strip + '</div>' +
       '<div class="book-body">' + body + '</div>' +
@@ -669,11 +703,13 @@
     wrap.innerHTML =
       '<div class="me-card">' +
       '<div class="mc-head">家族信息</div>' +
+      '<div class="me-item" id="opFam"><span class="mi-icon">📚</span><div class="mi-main">族谱管理<div class="mi-sub">当前：' + esc(S.familyName()) + ' · 共 ' + S.families().length + ' 部族谱</div></div><span class="mi-arrow">›</span></div>' +
       '<div class="me-item"><span class="mi-icon">🏡</span>' +
-      '<input class="me-input" id="familyNameInput" value="' + esc(S.data.familyName) + '" placeholder="家族姓氏，如：朱氏">' +
+      '<input class="me-input" id="familyNameInput" value="' + esc(S.familyName()) + '" placeholder="族谱名称，如：朱氏">' +
       '<button class="btn sm primary" id="saveFamilyName">保存</button></div>' +
       '<div class="me-item"><span class="mi-icon">👥</span><div class="mi-main">成员规模<div class="mi-sub">' + st.total + ' 人 · ' + st.gens + ' 世 · 男 ' + st.male + ' 女 ' + st.female + '</div></div></div>' +
-      '<div class="me-item"><span class="mi-icon">🎯</span><div class="mi-main">视图中心<div class="mi-sub">' + esc((S.get(S.CENTER()) || { name: '—' }).name) + ' · 在成员详情中可「设为中心」</div></div></div>' +
+      '<div class="me-item" id="opCenter"><span class="mi-icon">🎯</span><div class="mi-main">中心人物<div class="mi-sub">' + esc((S.get(S.CENTER()) || { name: '—' }).name) + ' · 按设备独立保存</div></div><span class="mi-arrow">›</span></div>' +
+      '<div class="me-item" id="opFu"><span class="mi-icon">🪢</span><div class="mi-main">五服关系表<div class="mi-sub">以' + esc((S.get(S.CENTER()) || { name: '—' }).name) + '为基准的服属关系一览</div></div><span class="mi-arrow">›</span></div>' +
       '</div>' +
       '<div class="me-card">' +
       '<div class="mc-head">数据管理</div>' +
@@ -687,13 +723,17 @@
       '<div class="mc-head">关于</div>' +
       '<div class="me-about">族谱 v' + VERSION + '<br>' +
       '轻量族谱应用 · 可选服务器多端同步，未配置时仅存本机<br>' +
-      '备份文件命名：日期_版本号.json<br>' +
+      '支持多部族谱（按姓氏隔离）与中心人物按设备独立<br>' +
+      '备份文件命名：日期_版本号.json · 设备标识：' + esc(S.deviceId()) + '<br>' +
       'APK 端备份写入应用私有目录 bak/ 文件夹</div>' +
       '</div>';
 
+    $('opFam').addEventListener('click', renderFamSheet);
+    $('opCenter').addEventListener('click', renderCenterSheet);
+    $('opFu').addEventListener('click', renderFuSheet);
     $('saveFamilyName').addEventListener('click', function () {
       var v = $('familyNameInput').value.trim();
-      if (!v) { toast('家族名称不能为空'); return; }
+      if (!v) { toast('族谱名称不能为空'); return; }
       S.setFamilyName(v);
       toast('已保存');
       renderMe();
@@ -804,6 +844,149 @@
   }
   sheetMaskClick('memberMask');
   sheetMaskClick('formMask');
+  sheetMaskClick('famMask');
+  sheetMaskClick('centerMask');
+  sheetMaskClick('fuMask');
+
+  /* ================= 族谱管理 / 中心人物弹层 ================= */
+
+  // 切换族谱后重置视图状态（筛选/分支/选中），避免残留上一谱的分支上下文
+  function resetTreeState() {
+    treeState.filter = 'all';
+    treeState.branchRoot = '';
+    treeState.selId = '';
+    syncFilterTabs();
+  }
+
+  function renderFamSheet() {
+    var fams = S.families();
+    var active = S.activeFam();
+    var rows = fams.map(function (f) {
+      var on = f.code === active;
+      return '<div class="fam-row' + (on ? ' on' : '') + '" data-code="' + esc(f.code) + '">' +
+        '<span class="fam-dot"></span>' +
+        '<div class="fam-main"><b>' + esc(f.name) + '</b><span>' + S.familyCount(f.code) + ' 人</span></div>' +
+        (on ? '<span class="r-tag">当前</span>' : '') +
+        '</div>';
+    }).join('');
+    $('famBody').innerHTML =
+      '<div class="f-title">族谱管理</div>' +
+      '<div class="f-sub">按姓氏/家族隔离数据，各谱成员与关系互不串扰；当前族谱仅对本设备生效</div>' +
+      rows +
+      '<div class="f-field"><label>新增族谱（姓氏）</label>' +
+      '<input class="f-input" id="famNewName" maxlength="10" placeholder="如：王氏、李氏"></div>' +
+      '<button class="btn primary block" id="famCreate">创建并切换</button>';
+    $('famBody').querySelectorAll('.fam-row').forEach(function (r) {
+      r.addEventListener('click', function () {
+        if (r.dataset.code === S.activeFam()) { closeSheet('famMask'); return; }
+        S.setActiveFam(r.dataset.code);
+        resetTreeState();
+        closeSheet('famMask');
+        renderCurrent();
+        toast('已切换到「' + S.familyName() + '」');
+      });
+    });
+    $('famCreate').addEventListener('click', function () {
+      var v = $('famNewName').value.trim();
+      if (!v) { toast('请输入族谱名称'); return; }
+      S.addFamily(v);
+      resetTreeState();
+      closeSheet('famMask');
+      renderCurrent();
+      toast('已创建「' + v + '」并切换');
+    });
+    openSheet('famMask');
+  }
+
+  function renderCenterSheet() {
+    var all = S.all();
+    if (!all.length) { toast('当前族谱暂无成员'); return; }
+    var cur = S.CENTER();
+    var rows = all.map(function (p) {
+      var on = p.id === cur;
+      return '<div class="row-item ' + p.gender + (p.death ? ' dead' : '') + '" data-id="' + p.id + '">' +
+        '<span class="p-avatar">' + avInner(p) + '</span>' +
+        '<div class="r-main"><div class="r-name">' + esc(p.name) + '</div>' +
+        '<div class="r-sub">' + genCN(S.genOf(p.id)) + '世' + (p.birth ? ' · ' + p.birth.replace(/-/g, '.') : '') + '</div></div>' +
+        (on ? '<span class="r-tag">当前</span>' : '') +
+        '</div>';
+    }).join('');
+    $('centerBody').innerHTML =
+      '<div class="f-title">选择中心人物</div>' +
+      '<div class="f-sub">称呼与各视图将以此为基准；每台设备独立设置，互不覆盖</div>' +
+      '<div class="center-list">' + rows + '</div>';
+    $('centerBody').querySelectorAll('[data-id]').forEach(function (r) {
+      r.addEventListener('click', function () {
+        var p = S.get(r.dataset.id);
+        S.setCenter(r.dataset.id);
+        closeSheet('centerMask');
+        renderCurrent();
+        toast('已以「' + (p ? p.name : '') + '」为本设备中心');
+      });
+    });
+    openSheet('centerMask');
+  }
+
+  /* ================= 五服关系表弹层（req18，依赖中心人物） ================= */
+  // 服属按 BFS 关系路径的世代步数粗分（民间口径，非古代服制严格对应）：
+  // 1步=一服(父母/配偶/子女) 2步=二服(兄弟/祖孙) 3步=三服(叔伯侄) 4步=四服(堂表/曾孙) 5步=五服，
+  // 6 步及以上或断链=服外；路径含 S（配偶边）标注姻亲。展示顺序：本人→一服→…→服外。
+  function fuLevel(path) {
+    if (path === null) return { lv: 9, txt: '服外' };
+    var n = path.length;
+    if (n === 0) return { lv: 0, txt: '本人' };
+    var married = path.some(function (s) { return s.dir === 'S'; });
+    var zh = ['一', '二', '三', '四', '五'];
+    var lv = n > 5 ? 9 : n;
+    return { lv: lv, txt: (married && lv < 9 ? '姻·' : '') + (lv < 9 ? zh[n - 1] + '服' : '服外') };
+  }
+
+  function renderFuSheet() {
+    var centerId = S.CENTER();
+    var center = S.get(centerId);
+    var all = S.all();
+    if (!center || !all.length) { toast('当前族谱暂无成员'); return; }
+    var groups = [
+      { lv: 0, name: '本人', rows: [] },
+      { lv: 1, name: '一服', rows: [] },
+      { lv: 2, name: '二服', rows: [] },
+      { lv: 3, name: '三服', rows: [] },
+      { lv: 4, name: '四服', rows: [] },
+      { lv: 5, name: '五服', rows: [] },
+      { lv: 9, name: '服外', rows: [] }
+    ];
+    var byLv = {};
+    groups.forEach(function (g) { byLv[g.lv] = g; });
+    all.forEach(function (p) {
+      if (p.id === centerId) { byLv[0].rows.push(p); return; }
+      var path = S.relationPath(centerId, p.id);
+      var fl = fuLevel(path);
+      byLv[fl.lv].rows.push(p);
+    });
+    var total = all.length - 1; // 除本人外的成员数
+    var html = '<div class="f-title">五服关系表</div>' +
+      '<div class="f-sub">以「' + esc(center.name) + '」为基准 · 共 ' + total + ' 位亲族；按世代步数粗分服属（民间口径），含配偶边标「姻」</div>';
+    groups.forEach(function (g) {
+      if (!g.rows.length) return;
+      html += '<div class="fu-group"><div class="fu-group-name">' + g.name + '<span>' + g.rows.length + ' 人</span></div>';
+      g.rows.forEach(function (p) {
+        var kin = p.id === centerId ? '基准人物' : (S.kinship(centerId, p.id) || '—');
+        html += '<div class="fu-row" data-id="' + p.id + '">' +
+          '<div class="r-name">' + esc(p.name) + (p.death ? ' <i class="fu-dead">故</i>' : '') + '</div>' +
+          '<div class="r-sub">' + esc(kin) + '</div>' +
+          '</div>';
+      });
+      html += '</div>';
+    });
+    $('fuBody').innerHTML = html;
+    $('fuBody').querySelectorAll('.fu-row').forEach(function (r) {
+      r.addEventListener('click', function () {
+        closeSheet('fuMask');
+        openMember(r.dataset.id); // 复用成员详情弹层，可继续看称呼/编辑
+      });
+    });
+    openSheet('fuMask');
+  }
 
   function openMember(id) {
     var p = S.get(id);
@@ -883,7 +1066,7 @@
           S.setCenter(id);
           closeSheet('memberMask');
           renderCurrent();
-          toast('已以「' + p.name + '」为视图中心');
+          toast('已以「' + p.name + '」为本设备视图中心');
         } else if (act === 'branch') {
           treeState.branchRoot = id;
           treeState.filter = 'all';
@@ -1304,7 +1487,12 @@
     });
     // 仅首次运行自动载入示例家族；已用过/清空过的设备即使数据为空也保持空，
     // 避免「清空后刷新又出现示例数据」的误会（载示例不置 clearedSinceSync，与同步逻辑互不干扰）
-    if (firstRun && !S.count()) {
+    // req13 修复：多端模式（宿主托管或已配置服务器）不自动载示例——示例数据被 push()
+    // 拒推，用户在示例上新增的成员永远不同步，被误认为「数据丢失」；等 pollRemote
+    // 采纳服务器数据即可。仅纯单机模式保留开箱体验。
+    var hostedMode = false;
+    try { hostedMode = !!(window.XJ || S.getServer()); } catch (e2) { /* 忽略 */ }
+    if (firstRun && !S.count() && !hostedMode) {
       S.reset(S.demoData());
     }
     S.onChange = function () {

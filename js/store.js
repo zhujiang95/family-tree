@@ -1,10 +1,14 @@
 ﻿/* mini-family 族谱 - 数据存储层
  * 数据持久化：localStorage（key 前缀 mf_）
  * 数据模型：
- *   person = { id, name, gender:'male'|'female', birth, death, phone, order, note,
- *              photo, album:[], fatherId, motherId, spouseIds:[] }
+ *   data = { familyName, centerId(旧版视图中心，仅作回退), demo, families:[族谱注册表], persons:{} }
+ *   family = { code:'fam*', name:'朱氏', createdAt }   // 族谱注册表：按姓氏/家族隔离数据
+ *   person = { id, familyCode(所属族谱), name, gender:'male'|'female', birth, death, phone,
+ *              order, note, photo, album:[], fatherId, motherId, spouseIds:[] }
  *   photo = 前端 canvas 压缩后的方形头像 dataURL（JPEG 400px, ~25~40KB），
  *   album = 生活相册（最多 10 张，压缩方式同头像），随主数据一起进 localStorage 与导出备份
+ * 设备级状态（不参与多端同步，localStorage mf_ui_v1）：
+ *   ui = { fam:'fam1', centers:{ famCode: personId } }  当前族谱 + 各族谱的视图中心（中心人物按设备独立）
  * 备份导出：AndroidBridge.saveBackup(json, fileName)，文件名 日期_版本号.json
  */
 window.MF = window.MF || {};
@@ -13,6 +17,8 @@ window.MF = window.MF || {};
   'use strict';
 
   var STORE_KEY = 'mf_data_v1';
+  var UI_KEY = 'mf_ui_v1';   // 设备级状态：当前族谱 + 中心人物（不参与同步）
+  var DEV_KEY = 'xj_device'; // 设备标识（与宿主其他模块约定一致）
 
   var GENDER_MALE = 'male';
   var GENDER_FEMALE = 'female';
@@ -20,9 +26,108 @@ window.MF = window.MF || {};
   var ALBUM_MAX = 10; // 每位成员生活相册上限
 
   var store = {
-    data: { familyName: '我的家族', centerId: '', persons: {}, demo: false },
+    data: { familyName: '我的家族', centerId: '', demo: false, families: [], persons: {} },
     genMap: {},   // id -> 世代(1起)
     isDemo: false
+  };
+
+  // 设备级 UI 状态（当前族谱 / 中心人物），模块加载即恢复
+  var ui = { fam: '', centers: {} };
+  function loadUi() {
+    try {
+      var o = JSON.parse(localStorage.getItem(UI_KEY));
+      if (o && typeof o === 'object') {
+        ui.fam = typeof o.fam === 'string' ? o.fam : '';
+        ui.centers = (o.centers && typeof o.centers === 'object') ? o.centers : {};
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+  function saveUi() {
+    try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch (e) { /* 忽略 */ }
+  }
+
+  store.deviceId = function () {
+    try {
+      var v = localStorage.getItem(DEV_KEY);
+      if (!v) { v = 'dev-' + Math.random().toString(36).slice(2, 8); localStorage.setItem(DEV_KEY, v); }
+      return v;
+    } catch (e) { return 'dev-unknown'; }
+  };
+
+  /* ---------- 族谱注册表（按姓氏隔离） ---------- */
+
+  // 存量迁移与一致性校验：无注册表则按旧 familyName 建首族；person.familyCode 缺失或
+ // 指向不存在的族谱时归入首族。返回是否发生迁移（需保存并推送）。
+  function migrateFamilies() {
+    var changed = false;
+    if (!Array.isArray(store.data.families)) { store.data.families = []; changed = true; }
+    var fams = store.data.families;
+    if (!fams.length) {
+      fams.push({ code: 'fam1', name: store.data.familyName || '我的家族', createdAt: Date.now() });
+      changed = true;
+    }
+    if (!store.data.familyName) { store.data.familyName = fams[0].name; changed = true; }
+    var codes = {};
+    fams.forEach(function (f) { if (f.code) codes[f.code] = true; });
+    Object.keys(store.data.persons).forEach(function (id) {
+      var p = store.data.persons[id];
+      if (!p.familyCode || !codes[p.familyCode]) { p.familyCode = fams[0].code; changed = true; }
+    });
+    return changed;
+  }
+
+  store.families = function () { return (store.data.families || []).slice(); };
+  store.familyCount = function (code) {
+    var n = 0;
+    Object.keys(store.data.persons).forEach(function (id) {
+      if (store.data.persons[id].familyCode === code) n++;
+    });
+    return n;
+  };
+  store.activeFam = function () {
+    var fams = store.data.families || [];
+    for (var i = 0; i < fams.length; i++) if (fams[i].code === ui.fam) return ui.fam;
+    return fams.length ? fams[0].code : '';
+  };
+  store.activeFamily = function () {
+    var code = store.activeFam();
+    var fams = store.data.families || [];
+    for (var i = 0; i < fams.length; i++) if (fams[i].code === code) return fams[i];
+    return null;
+  };
+  store.familyName = function () {
+    var f = store.activeFamily();
+    return (f && f.name) || store.data.familyName || '我的家族';
+  };
+  store.setActiveFam = function (code) {
+    ui.fam = code;
+    saveUi();
+    store.recompute();
+    if (store.onChange) store.onChange();
+  };
+  // 重命名当前族谱（首族保持与旧字段 familyName 镜像，兼容旧版本读取）
+  store.setFamilyName = function (name) {
+    name = (name || '').trim() || '我的家族';
+    var f = store.activeFamily();
+    if (!f) return;
+    f.name = name;
+    if (f.code === (store.data.families[0] || {}).code) store.data.familyName = name;
+    store.data.demo = false;
+    store.save();
+    store.bump();
+  };
+  // 新增族谱并切换（本设备）
+  store.addFamily = function (name) {
+    name = (name || '').trim() || '新族谱';
+    var code = 'fam' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+    store.data.families.push({ code: code, name: name, createdAt: Date.now() });
+    ui.fam = code;
+    saveUi();
+    store.data.demo = false;
+    store.save();
+    store.recompute();
+    store.bump();
+    return code;
   };
 
   /* ---------- 基础读写 ---------- */
@@ -45,6 +150,11 @@ window.MF = window.MF || {};
     if (store.meta.dirty === undefined) store.meta.dirty = false; // 旧版 meta 补字段
     // 刷新后恢复「刚清空且未同步」状态（dirty + 空），否则清空会被远端旧数据回灌
     if (store.meta.dirty && store.count() === 0) clearedSinceSync = true;
+    // 族谱注册表迁移 + familyCode 一致性校验（旧数据无注册表/familyCode 时补齐并推送）
+    if (migrateFamilies()) {
+      store.save();
+      store.bump();
+    }
     store.recompute();
     // 存量迁移：老用户没有版本号，补一个新时间戳，连接服务器后即可把已有数据推上去
     if (!store.meta.ver) store.bump();
@@ -80,21 +190,28 @@ window.MF = window.MF || {};
           .slice(0, ALBUM_MAX),
         fatherId: p.fatherId || '',
         motherId: p.motherId || '',
-        spouseIds: Array.isArray(p.spouseIds) ? p.spouseIds.slice() : []
+        spouseIds: Array.isArray(p.spouseIds) ? p.spouseIds.slice() : [],
+        familyCode: typeof p.familyCode === 'string' ? p.familyCode : ''
       };
     }
     return {
       familyName: obj.familyName || '我的家族',
       centerId: obj.centerId || '',
       demo: !!obj.demo,
+      families: (Array.isArray(obj.families) ? obj.families : []).map(function (f) {
+        return { code: String(f.code || ''), name: String(f.name || '我的家族'), createdAt: f.createdAt || 0 };
+      }),
       persons: persons
     };
   }
 
   store.isDemo = function () { return !!store.data.demo; };
   store.get = function (id) { return store.data.persons[id] || null; };
+  // 当前列表仅返回「当前族谱」的成员：树谱/册谱/发现/搜索/统计天然按姓氏隔离
   store.all = function () {
-    var arr = Object.keys(store.data.persons).map(function (k) { return store.data.persons[k]; });
+    var fam = store.activeFam();
+    var arr = Object.keys(store.data.persons).map(function (k) { return store.data.persons[k]; })
+      .filter(function (p) { return !fam || p.familyCode === fam; });
     arr.sort(function (a, b) {
       var g = store.genOf(a.id) - store.genOf(b.id);
       if (g) return g;
@@ -113,6 +230,7 @@ window.MF = window.MF || {};
     var id = newId();
     store.data.persons[id] = normalize({ persons: (function () { var o = {}; o[id] = p; return o; })() }).persons[id];
     store.data.persons[id].id = id;
+    store.data.persons[id].familyCode = p.familyCode || store.activeFam() || 'fam1';
     store.data.demo = false;
     store.save();
     store.recompute();
@@ -256,16 +374,22 @@ window.MF = window.MF || {};
     return { total: all.length, male: male, female: female, dead: dead, gens: store.gens().length };
   };
 
-  /* ---------- 称谓计算（相对视图中心） ---------- */
-
-  store.kinship = function (centerId, targetId) {
-    if (centerId === targetId) return '自己';
+  /* ---------- 称谓计算（相对当前设备视图中心） ----------
+   * BFS 求中心到目标的最短亲属路径，每步记录方向：
+   *   U=向上(父母) D=向下(子女) S=配偶，路径形如 UU(祖辈) UD(兄弟姐妹) SU(岳父母)…
+   * 按方向序列 + 途经人性别/长幼查表输出称呼，覆盖父系/母系/配偶/子女/兄弟姐妹/
+   * 祖辈/孙辈/姻亲(岳父母/姑父舅妈/大舅子/嫂子女婿…)/继亲(继父母/继子女/继兄弟…)；
+   * 无法精确定义时按世代差兜底（长辈/同辈/晚辈族人）。
+   * v1.4.0 修复：旧版兄弟/叔伯/堂表分支的方向序列写反导致永不命中（被标成「族人」）。
+   */
+  // 关系路径：中心到目标的 BFS 最短路径 [{dir,id}...]（自中心向外排序）。
+  // 返回 null=不可达（非同谱/断链），[]=目标即中心；路径同时供 kinship 与五服表使用。
+  store.relationPath = function (centerId, targetId) {
+    if (centerId === targetId) return [];
     var center = store.get(centerId);
     var target = store.get(targetId);
-    if (!center || !target) return '';
-
-    // BFS 找最短亲属路径，路径记录为边标签序列
-    var prev = {};   // id -> {from, via}  via: 'father'|'mother'|'child'|'spouse'
+    if (!center || !target) return null;
+    var prev = {};   // id -> { from, dir }
     var queue = [centerId];
     var seen = {}; seen[centerId] = true;
     while (queue.length) {
@@ -274,42 +398,45 @@ window.MF = window.MF || {};
       var cp = store.get(cur);
       // 向上：父母
       [cp.fatherId, cp.motherId].forEach(function (pid) {
-        if (pid && store.data.persons[pid] && !seen[pid]) { seen[pid] = true; prev[pid] = { from: cur, via: 'parent' }; queue.push(pid); }
+        if (pid && store.data.persons[pid] && !seen[pid]) { seen[pid] = true; prev[pid] = { from: cur, dir: 'U' }; queue.push(pid); }
       });
       // 向下：子女
       store.childrenOf(cur).forEach(function (c) {
-        if (!seen[c.id]) { seen[c.id] = true; prev[c.id] = { from: cur, via: 'child' }; queue.push(c.id); }
+        if (!seen[c.id]) { seen[c.id] = true; prev[c.id] = { from: cur, dir: 'D' }; queue.push(c.id); }
       });
       // 横向：配偶
       (cp.spouseIds || []).forEach(function (sid) {
-        if (store.data.persons[sid] && !seen[sid]) { seen[sid] = true; prev[sid] = { from: cur, via: 'spouse' }; queue.push(sid); }
+        if (store.data.persons[sid] && !seen[sid]) { seen[sid] = true; prev[sid] = { from: cur, dir: 'S' }; queue.push(sid); }
       });
     }
-    if (!seen[targetId]) return '族人';
-
-    // 回溯路径
+    if (!seen[targetId]) return null;
+    // 回溯路径：path[0] 为自中心出发的第一步
     var path = [];
     var cur = targetId;
     while (cur !== centerId) {
       var step = prev[cur];
-      path.unshift({ via: step.via, person: store.get(cur), fromId: step.from });
+      path.unshift({ dir: step.dir, id: cur });
       cur = step.from;
     }
+    return path;
+  };
 
-    var t = target; // 目标对象
-    var isM = t.gender === GENDER_MALE;
+  store.kinship = function (centerId, targetId) {
+    if (centerId === targetId) return '自己';
+    var center = store.get(centerId);
+    var target = store.get(targetId);
+    if (!center || !target) return '';
+    var path = store.relationPath(centerId, targetId);
+    if (path === null) return '族人';
+
+    var t = target;
+    var isM = t.gender !== GENDER_FEMALE;
     var cIsM = center.gender === GENDER_MALE;
-    var via0 = path[0].via;
-
-    // 1步
-    if (path.length === 1) {
-      if (via0 === 'parent') return isM ? '父亲' : '母亲';
-      if (via0 === 'child') return isM ? '儿子' : '女儿';
-      return cIsM ? '妻子' : '丈夫';
-    }
-
+    var key = path.map(function (s) { return s.dir; }).join('');
+    function P(i) { return store.get(path[i].id); } // 第 i 步到达的人
     function cmpAge(a, b) { // a 比 b 年长? 1/-1/0(未知)
-      if (a.birth && b.birth) return a.birth < b.birth ? 1 : (a.birth > b.birth ? -1 : 0);
+      if (a.birth && b.birth && a.birth !== b.birth) return a.birth < b.birth ? 1 : -1;
+      if (a.birth && b.birth) return 0;
       if (a.order && b.order && store.genOf(a.id) === store.genOf(b.id) && sameParents(a, b)) {
         return a.order < b.order ? 1 : (a.order > b.order ? -1 : 0);
       }
@@ -318,75 +445,139 @@ window.MF = window.MF || {};
     function sameParents(a, b) {
       return (a.fatherId && a.fatherId === b.fatherId) || (a.motherId && a.motherId === b.motherId);
     }
-
-    // 2步
-    if (path.length === 2) {
-      var v0 = path[0].via, v1 = path[1].via;
-      // 祖辈
-      if (v0 === 'parent' && v1 === 'parent') {
-        var mid = path[0].person;
-        if (mid.gender === GENDER_MALE) return isM ? '祖父' : '祖母';
-        return isM ? '外祖父' : '外祖母';
-      }
-      // 孙辈
-      if (v0 === 'child' && v1 === 'child') {
-        if (path[0].person.gender === GENDER_MALE) return isM ? '孙子' : '孙女';
-        return isM ? '外孙' : '外孙女';
-      }
-      // 兄弟姐妹
-      if (v0 === 'child' && v1 === 'parent') {
-        var age = cmpAge(t, center);
-        if (isM) return age > 0 ? '哥哥' : (age < 0 ? '弟弟' : '兄弟');
-        return age > 0 ? '姐姐' : (age < 0 ? '妹妹' : '姐妹');
-      }
-      // 配偶的父母：儿媳公婆 / 女婿岳父母
-      if (v0 === 'spouse' && v1 === 'parent') {
-        if (cIsM) return isM ? '岳父' : '岳母';
-        return isM ? '公公' : '婆婆';
-      }
-      // 父母的配偶（继父母，数据较少见）
-      if (v0 === 'parent' && v1 === 'spouse') {
-        return path[0].person.gender === GENDER_MALE ? (isM ? '继父' : '继母') : (isM ? '继父' : '继母');
-      }
+    // 直系尊辈统称：n=2 祖辈 / 3 曾祖辈 / 4 高祖辈，经母亲一方加「外」
+    function grandWord(n) {
+      var maleSide = P(0).gender !== GENDER_FEMALE;
+      var pre = maleSide ? ['祖', '曾祖', '高祖'][n - 2] : ['外祖', '外曾祖', '外高祖'][n - 2];
+      return pre + (isM ? '父' : '母');
+    }
+    // 直系卑辈统称：n=3 曾孙辈 / 4 玄孙辈，经女儿一方加「外」
+    function grandKidWord(n) {
+      var viaDaughter = P(0).gender === GENDER_FEMALE;
+      var pre = viaDaughter ? ['外曾孙', '外玄孙'][n - 3] : ['曾孙', '玄孙'][n - 3];
+      return pre + (isM ? '' : '女');
+    }
+    function fallback() {
+      var diff = store.genOf(targetId) - store.genOf(centerId);
+      if (diff > 0) return '晚辈族人';
+      if (diff < 0) return '长辈族人';
+      return '同辈族人';
     }
 
-    // 3步：叔伯姑舅姨 / 侄甥 / 堂表
-    if (path.length === 3) {
-      var v = [path[0].via, path[1].via, path[2].via];
-      var parentSibling = v[0] === 'child' && v[1] === 'parent' && v[2] === 'parent';
-      var cousin = v[0] === 'child' && v[1] === 'parent' && v[2] === 'child';
-      var nephew = (v[0] === 'parent' && v[1] === 'child' && v[2] === 'child') ||
-                   (v[0] === 'spouse' && v[1] === 'child' && v[2] === 'child');
-      if (parentSibling) {
-        var linker = path[1].person; // 父或母
-        if (linker.gender === GENDER_MALE) {
-          if (isM) {
-            var age2 = cmpAge(t, linker);
-            return age2 > 0 ? '伯父' : (age2 < 0 ? '叔叔' : '伯/叔');
+    // 1~2 步精确规则
+    switch (key) {
+      case 'U': return isM ? '父亲' : '母亲';
+      case 'D': return isM ? '儿子' : '女儿';
+      case 'S': return cIsM ? '妻子' : '丈夫';
+      case 'UU': return grandWord(2);
+      case 'DD': { // 孙辈：经儿子为孙，经女儿为外孙
+        if (P(0).gender === GENDER_FEMALE) return isM ? '外孙' : '外孙女';
+        return isM ? '孙子' : '孙女';
+      }
+      case 'UD': { // 兄弟姐妹
+        var d = cmpAge(t, center);
+        if (isM) return d > 0 ? '哥哥' : (d < 0 ? '弟弟' : '兄弟');
+        return d > 0 ? '姐姐' : (d < 0 ? '妹妹' : '姐妹');
+      }
+      case 'DU': return cIsM ? '妻子' : '丈夫'; // 子女的另一位家长（未互设配偶时）
+      case 'US': return isM ? '继父' : '继母';  // 父/母的另一位配偶
+      case 'SU': return cIsM ? (isM ? '岳父' : '岳母') : (isM ? '公公' : '婆婆');
+      case 'SD': return isM ? '继子' : '继女';  // 配偶与他人所生子女
+      case 'DS': return P(0).gender === GENDER_FEMALE ? '女婿' : '儿媳';
+      case 'SS': return '姻亲';
+    }
+
+    if (key.length === 3) {
+      switch (key) {
+        case 'UUU': return grandWord(3);
+        case 'UUS': return grandWord(2); // 祖辈的配偶（未互链时）
+        case 'UUD': { // 父/母的兄弟姐妹：伯叔姑 / 舅姨
+          var par = P(0);
+          if (par.gender !== GENDER_FEMALE) { // 父系
+            if (!isM) return '姑妈';
+            var d1 = cmpAge(t, par);
+            return d1 > 0 ? '伯父' : (d1 < 0 ? '叔叔' : '伯/叔');
           }
-          return '姑妈';
+          return isM ? '舅舅' : '姨妈';
         }
-        return isM ? '舅舅' : '姨妈';
-      }
-      if (nephew) {
-        var linker2 = path[0].person;
-        if (linker2.gender === GENDER_MALE) return isM ? '侄子' : '侄女';
-        return isM ? '外甥' : '外甥女';
-      }
-      if (cousin) {
-        var linker3 = path[1].person; // 父/母
-        var age3 = cmpAge(t, center);
-        var elder = age3 > 0, younger = age3 < 0;
-        if (linker3.gender === GENDER_MALE) {
-          if (isM) return elder ? '堂兄' : (younger ? '堂弟' : '堂兄');
-          return elder ? '堂姐' : (younger ? '堂妹' : '堂姐');
+        case 'UDS': { // 兄弟姐妹的配偶：嫂子/弟妹/姐夫/妹夫
+          var sib = P(1);
+          var d2 = cmpAge(sib, center);
+          if (sib.gender === GENDER_FEMALE) return d2 < 0 ? '妹夫' : '姐夫';
+          return d2 < 0 ? '弟妹' : '嫂子';
         }
-        if (isM) return elder ? '表兄' : (younger ? '表弟' : '表哥');
-        return elder ? '表姐' : (younger ? '表妹' : '表姐');
+        case 'USD': { // 继父/母的子女：继兄弟姐妹
+          var d3 = cmpAge(t, center);
+          if (isM) return d3 > 0 ? '继兄' : '继弟';
+          return d3 > 0 ? '继姐' : '继妹';
+        }
+        case 'UDD': { // 兄弟姐妹的子女：侄子侄女 / 外甥外甥女
+          var sib2 = P(1);
+          if (sib2.gender === GENDER_FEMALE) return isM ? '外甥' : '外甥女';
+          return isM ? '侄子' : '侄女';
+        }
+        case 'DDD': return grandKidWord(3);
+        case 'DDU': return P(0).gender === GENDER_FEMALE ? '女婿' : '儿媳'; // 孙辈的另一位家长
+        case 'DUD': return isM ? '继子' : '继女';
+        case 'DSU': return isM ? '亲家公' : '亲家母'; // 儿媳/女婿的父母
+        case 'SUD': { // 配偶的兄弟姐妹：大舅子/小舅子/大姨子/小姨子/大伯子/小叔子/大姑子/小姑子
+          var sp = P(0);
+          var d4 = cmpAge(t, sp);
+          if (cIsM) {
+            if (isM) return d4 > 0 ? '大舅子' : '小舅子';
+            return d4 > 0 ? '大姨子' : '小姨子';
+          }
+          if (isM) return d4 > 0 ? '大伯子' : '小叔子';
+          return d4 > 0 ? '大姑子' : '小姑子';
+        }
       }
+      return fallback();
     }
 
-    return path.length >= 4 ? '远亲' : '族人';
+    if (key.length === 4) {
+      switch (key) {
+        case 'UUUU': return grandWord(4);
+        case 'UUUS': return grandWord(3);
+        case 'UUUD': { // 祖辈的兄弟姐妹：伯祖父/叔祖父/姑祖母/舅祖父/姨祖母
+          var gpar = P(1);
+          if (P(0).gender !== GENDER_FEMALE) { // 父系
+            if (!isM) return '姑祖母';
+            return cmpAge(t, gpar) > 0 ? '伯祖父' : '叔祖父';
+          }
+          return isM ? '舅祖父' : '姨祖母';
+        }
+        case 'UUDD': { // 堂/表兄弟姐妹（父之兄弟之子为堂，其余为表）
+          var tang = P(0).gender !== GENDER_FEMALE && P(2).gender !== GENDER_FEMALE;
+          var d5 = cmpAge(t, center);
+          if (tang) {
+            if (isM) return d5 > 0 ? '堂兄' : '堂弟';
+            return d5 > 0 ? '堂姐' : '堂妹';
+          }
+          if (isM) return d5 > 0 ? '表兄' : '表弟';
+          return d5 > 0 ? '表姐' : '表妹';
+        }
+        case 'UUDS': { // 父/母兄弟姐妹的配偶：姑父/婶婶/舅妈/姨父
+          var sb = P(2);
+          if (P(0).gender !== GENDER_FEMALE) { // 父系
+            return sb.gender === GENDER_FEMALE ? '姑父' : '婶婶';
+          }
+          return sb.gender === GENDER_FEMALE ? '姨父' : '舅妈';
+        }
+        case 'DDDD': return grandKidWord(4);
+        case 'DDDS': return grandKidWord(4); // 玄孙辈的配偶
+      }
+      return fallback();
+    }
+
+    if (key.length === 5) {
+      if (key === 'UUDDD') { // 堂/表侄（父/母兄弟姐妹的孙辈）
+        var tangN = P(0).gender !== GENDER_FEMALE && P(2).gender !== GENDER_FEMALE;
+        return (tangN ? '堂侄' : '表侄') + (isM ? '' : '女');
+      }
+      return fallback();
+    }
+
+    return fallback();
   };
 
   /* ---------- 导出 / 导入 ---------- */
@@ -399,6 +590,7 @@ window.MF = window.MF || {};
       exportedAt: new Date().toISOString(),
       familyName: store.data.familyName,
       centerId: store.data.centerId,
+      families: store.data.families,
       persons: store.data.persons
     }, null, 2);
   };
@@ -413,6 +605,13 @@ window.MF = window.MF || {};
       var first = Object.keys(normalized.persons)[0];
       normalized.centerId = first;
     }
+    // 族谱注册表合并：备份中本地没有的族谱追加进来（同 code 保留本地名称），
+    // 避免导入含「王氏」等族谱的备份时成员被误归入首族
+    var localCodes = {};
+    (store.data.families || []).forEach(function (f) { localCodes[f.code] = f; });
+    (normalized.families || []).forEach(function (f) {
+      if (f.code && !localCodes[f.code]) store.data.families.push(f);
+    });
     // 并集合并进现有数据（不再整库覆盖）：同 id 以导入为准，导入独有的新增，本地独有的保留
     var ids = Object.keys(normalized.persons);
     for (var i = 0; i < ids.length; i++) {
@@ -423,6 +622,7 @@ window.MF = window.MF || {};
     if (!store.data.centerId || !store.data.persons[store.data.centerId]) {
       store.data.centerId = normalized.centerId; // 本地为空（或已失效）才取导入的视图中心
     }
+    migrateFamilies(); // 补齐缺失注册表 / 修正无效 familyCode
     store.save();
     store.recompute();
     store.bump();
@@ -435,9 +635,14 @@ window.MF = window.MF || {};
       store.data.demo = true;
     } else {
       // 显式清空（用户点「清空」）：标记清空未同步，空数据也要推送覆盖服务器，防止 NAS 旧数据回灌
-      store.data = { familyName: '我的家族', centerId: '', persons: {}, demo: false };
+      store.data = {
+        familyName: '我的家族', centerId: '', demo: false,
+        families: [{ code: 'fam1', name: '我的家族', createdAt: Date.now() }],
+        persons: {}
+      };
       clearedSinceSync = true;
     }
+    migrateFamilies(); // 补齐注册表与 familyCode（旧备份/示例数据）
     store.save();
     store.recompute();
     store.bump();
@@ -450,14 +655,25 @@ window.MF = window.MF || {};
     store.bump();
   };
 
+  // 中心人物按「设备 + 族谱」独立保存在本机（mf_ui_v1），不参与多端同步，
+  // 不同设备可各自以自己为视图中心而互不覆盖。
+  // 兼容回退：本机未设置时依次取旧版 data.centerId（须属当前族谱）→ 当前族谱首位成员。
   store.setCenter = function (id) {
-    store.data.centerId = id;
-    store.save();
-    store.bump();
+    var p = store.get(id);
+    if (!p) return;
+    ui.centers[store.activeFam()] = id;
+    saveUi();
+    // 不再写入 data.centerId / 不触发 bump：中心是设备级配置，推送会覆盖其他设备
   };
 
   store.CENTER = function () {
-    if (store.data.centerId && store.data.persons[store.data.centerId]) return store.data.centerId;
+    var fam = store.activeFam();
+    var cid = ui.centers[fam];
+    var p = cid && store.data.persons[cid];
+    if (p && p.familyCode === fam) return cid;
+    var legacy = store.data.centerId;
+    var lp = legacy && store.data.persons[legacy];
+    if (lp && lp.familyCode === fam) return legacy;
     var all = store.all();
     return all.length ? all[0].id : '';
   };
@@ -468,6 +684,7 @@ window.MF = window.MF || {};
     familyName: '朱氏',
     centerId: 'p09',
     demo: true,
+    families: [{ code: 'fam1', name: '朱氏', createdAt: 0 }],
     persons: {
       p01: { id: 'p01', name: '朱延庆', gender: 'male', birth: '1930-04-12', death: '2008-11-03', phone: '', order: 1, note: '一世祖，世居微山湖畔，务农传家。', fatherId: '', motherId: '', spouseIds: [] },
       p02: { id: 'p02', name: '朱英长', gender: 'male', birth: '1952-06-20', death: '2019-02-14', phone: '', order: 1, note: '', fatherId: 'p01', motherId: '', spouseIds: ['p03'] },
@@ -579,10 +796,13 @@ window.MF = window.MF || {};
 
   function adoptRemote(sec) {
     store.data = normalize(sec.data && sec.data.persons ? sec.data : {});
+    // 远端数据可能来自旧版本（无族谱注册表/familyCode）：补齐后把迁移结果推回
+    var migrated = migrateFamilies();
     store.meta = { ver: sec.ver || genVer(), ts: sec.ts || 0, dirty: false };
     store.save();
     try { localStorage.setItem(META_KEY, JSON.stringify(store.meta)); } catch (e) { /* 忽略 */ }
     store.recompute();
+    if (migrated) store.bump();
     if (store.onChange) store.onChange();
   }
 
@@ -647,6 +867,8 @@ window.MF = window.MF || {};
     clearTimeout(remote.pushTimer);
     remote.pushTimer = setTimeout(push, 400); // 合并短时间内的连续编辑
   }
+
+  loadUi(); // 恢复设备级状态（当前族谱 / 中心人物）
 
   window.MF.store = store;
 })();

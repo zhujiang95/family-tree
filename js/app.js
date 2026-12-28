@@ -1,15 +1,17 @@
 /* mini-family 族谱 - 应用入口与交互
  * 视图：树谱(拖拽/缩放/筛选) · 册谱 · 发现 · 我的
- * 弹层：成员详情 / 编辑表单 / 搜索 / 确认框 / Toast
+ * 弹层：成员详情 / 快速编辑(v1.5.0) / 编辑表单 / 搜索 / 确认框 / Toast
  * 备份导出：AndroidBridge.saveBackup(json, fileName)
  */
 (function () {
   'use strict';
 
   var S = MF.store;
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
   var ALBUM_MAX = 10;               // 生活相册上限（与 store.js 保持一致）
   var DEATH_UNKNOWN = '0000-00-00'; // 已故但日期不详的占位值
+  var PHOTO_MAX_MB = 20;            // 单张照片体积上限（超出给明确提示）
+  var PHOTO_MAX_BYTES = PHOTO_MAX_MB * 1024 * 1024;
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -204,7 +206,8 @@
       var cls = 'tnode ' + p.gender + (p.death ? ' dead' : '') +
         (n.id === centerId ? ' self' : '') + (n.id === treeState.selId ? ' sel' : '');
       var deadTag = p.death ? '<i class="t-dead-tag">故</i>' : '';
-      return '<div class="' + cls + '" data-id="' + n.id + '" style="left:' + n.x + 'px;top:' + n.y + 'px" title="' + esc(p.name) + '">' +
+      var tip = p.genWord ? p.name + '（' + p.genWord + '字辈）' : p.name;
+      return '<div class="' + cls + '" data-id="' + n.id + '" style="left:' + n.x + 'px;top:' + n.y + 'px" title="' + esc(tip) + '">' +
         '<span class="t-avatar">' + avInner(p) + '</span>' +
         '<span class="t-name">' + esc(p.name) + '</span>' +
         deadTag + '</div>';
@@ -837,9 +840,21 @@
   function openSheet(maskId) { $(maskId).classList.add('show'); }
   function closeSheet(maskId) { $(maskId).classList.remove('show'); }
 
+  // 关闭守卫：成员弹层处于快速编辑且有未保存修改时，先确认再关（取消编辑不落盘，直接丢弃草稿）
+  function closeSheetGuarded(maskId) {
+    if (maskId === 'memberMask' && quickCtx && quickCtx.dirty) {
+      showConfirm('放弃修改？', '快速编辑有未保存的修改，关闭后将丢失。', '放弃修改', function () {
+        quickCtx = null;
+        closeSheet(maskId);
+      });
+      return;
+    }
+    closeSheet(maskId);
+  }
+
   function sheetMaskClick(id) {
     $(id).addEventListener('click', function (e) {
-      if (e.target === this) closeSheet(id);
+      if (e.target === this) closeSheetGuarded(id);
     });
   }
   sheetMaskClick('memberMask');
@@ -991,6 +1006,7 @@
   function openMember(id) {
     var p = S.get(id);
     if (!p) return;
+    quickCtx = null; // 离开快速编辑态（正常详情/重入均重置）
     treeState.selId = id;
     document.querySelectorAll('.tnode.sel').forEach(function (el) { el.classList.remove('sel'); });
     var selNode = document.querySelector('.tnode[data-id="' + id + '"]');
@@ -1005,6 +1021,7 @@
     var rows = '<div class="m-info-row"><span class="ir-label">姓名</span><span class="ir-val">' + esc(p.name) + '</span></div>' +
       '<div class="m-info-row"><span class="ir-label">性别</span><span class="ir-val">' + genderCN(p) + '</span></div>' +
       '<div class="m-info-row"><span class="ir-label">世代</span><span class="ir-val">第' + genCN(S.genOf(id)) + '世 · ' + esc(kin) + '</span></div>' +
+      (p.genWord ? '<div class="m-info-row"><span class="ir-label">辈分字</span><span class="ir-val">' + esc(p.genWord) + '</span></div>' : '') +
       '<div class="m-info-row"><span class="ir-label">生日</span><span class="ir-val">' + fmtDate(p.birth) + '</span></div>' +
       (p.death ? '<div class="m-info-row"><span class="ir-label">逝世</span><span class="ir-val">' + fmtDate(p.death) + '</span></div>' : '') +
       (p.phone ? '<div class="m-info-row"><span class="ir-label">电话</span><span class="ir-val"><a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a></span></div>' : '') +
@@ -1026,6 +1043,7 @@
     var selfBtn = id === centerId ? '' : '<button data-act="center"><span class="ag-icon">🎯</span>设为中心</button>';
     var acts =
       '<div class="act-grid">' +
+      '<button data-act="quickedit"><span class="ag-icon">⚡</span>快速编辑</button>' +
       '<button data-act="edit"><span class="ag-icon">✏️</span>编辑</button>' +
       selfBtn +
       '<button data-act="branch"><span class="ag-icon">🌿</span>仅看此支</button>' +
@@ -1059,7 +1077,9 @@
     body.querySelectorAll('[data-act]').forEach(function (b) {
       b.addEventListener('click', function () {
         var act = b.dataset.act;
-        if (act === 'edit') {
+        if (act === 'quickedit') {
+          openQuickEdit(id); // 同一弹层内切换为快速编辑，不关弹窗
+        } else if (act === 'edit') {
           closeSheet('memberMask');
           openForm({ mode: 'edit', targetId: id });
         } else if (act === 'center') {
@@ -1102,6 +1122,323 @@
     openSheet('memberMask');
   }
 
+  /* ================= 快速编辑（成员弹层内联，v1.5.0） =================
+   * 在成员详情弹层内直接修改常用资料：头像/姓名/辈分字/性别/排行/生卒/电话/备注/
+   * 快捷亲属关系（父亲/母亲/配偶的选择与解除）。草稿态保存于 quickCtx，仅点「保存」落盘；
+   * 有未保存修改时关闭弹层需确认。选择亲属复用 centerMask 弹层作成员选择器。
+   */
+  var quickCtx = null; // 快速编辑草稿：{ id, dirty, gender, photo, fatherId, motherId, spouseIds[] }
+
+  // dirty 跟踪：输入类控件走 input/change 委托（memberBody 仅在快速编辑时含输入控件），点击类操作在各 handler 内标记
+  $('memberBody').addEventListener('input', function () { if (quickCtx) quickCtx.dirty = true; });
+  $('memberBody').addEventListener('change', function () { if (quickCtx) quickCtx.dirty = true; });
+
+  function openQuickEdit(id) {
+    var p = S.get(id);
+    if (!p) return;
+    // 重入（如关系选择/解除后重绘）：沿用现有草稿，避免丢正在输入的文本
+    if (!(quickCtx && quickCtx.id === id)) {
+      quickCtx = {
+        id: id,
+        dirty: false,
+        gender: p.gender,
+        photo: p.photo || '',
+        fatherId: p.fatherId || '',
+        motherId: p.motherId || '',
+        spouseIds: (p.spouseIds || []).filter(function (sid) { return !!S.get(sid); }),
+        spBefore: (p.spouseIds || []).slice(), // 编辑前配偶快照，保存时做解除方向差集
+        draft: {
+          name: p.name,
+          genWord: p.genWord || '',
+          order: p.order || 1,
+          birth: p.birth || '',
+          death: p.death === DEATH_UNKNOWN ? '' : (p.death || ''),
+          deadUnknown: p.death === DEATH_UNKNOWN,
+          phone: p.phone || '',
+          note: p.note || ''
+        }
+      };
+    }
+    renderQuickEdit();
+  }
+
+  // 关系改动重绘前，把当前输入框值收进草稿，防止重绘丢字
+  function collectQuickDraft() {
+    if (!quickCtx) return;
+    function val(elId) { var el = $(elId); return el ? el.value : ''; }
+    quickCtx.draft.name = val('fqName');
+    quickCtx.draft.genWord = val('fqGenWord');
+    quickCtx.draft.order = val('fqOrder');
+    quickCtx.draft.birth = val('fqBirth');
+    quickCtx.draft.death = $('fqDeath').disabled ? '' : val('fqDeath');
+    var dk = $('fqDeadUnknown');
+    quickCtx.draft.deadUnknown = dk ? dk.checked : false;
+    quickCtx.draft.phone = val('fqPhone');
+    quickCtx.draft.note = val('fqNote');
+  }
+
+  function renderQuickEdit() {
+    var d = quickCtx.draft;
+    var deadUnknown = d.deadUnknown;
+    var deathVal = deadUnknown ? '' : d.death;
+    var relRow = function (label, pid, pickKey) {
+      var q = pid ? S.get(pid) : null;
+      return '<div class="qe-rel-row"><span class="ir-label">' + label + '</span>' +
+        '<span class="qe-rel-name">' + (q ? esc(q.name) : '<i class="qe-rel-none">未设置</i>') + '</span>' +
+        '<button type="button" class="qe-rel-op" data-qrel="' + pickKey + '-pick">选择</button>' +
+        (q ? '<button type="button" class="qe-rel-op del" data-qrel="' + pickKey + '-clear">清除</button>' : '') +
+        '</div>';
+    };
+    var spouseRows = quickCtx.spouseIds.map(function (sid, i) {
+      var q = S.get(sid);
+      return '<div class="qe-rel-row"><span class="ir-label">配偶' + (i + 1) + '</span>' +
+        '<span class="qe-rel-name">' + esc(q ? q.name : '') + '</span>' +
+        '<button type="button" class="qe-rel-op del" data-qrel="spouse-del" data-sid="' + esc(sid) + '">解除</button>' +
+        '</div>';
+    }).join('');
+    var spouseAdd = '<div class="qe-rel-row"><span class="ir-label">配偶</span>' +
+      '<span class="qe-rel-name"><i class="qe-rel-none">' + (quickCtx.spouseIds.length ? '再添加一位' : '未设置') + '</i></span>' +
+      '<button type="button" class="qe-rel-op" data-qrel="spouse-pick">选择</button></div>';
+
+    $('memberBody').innerHTML =
+      '<div class="f-title">快速编辑</div>' +
+      '<div class="f-sub">在弹层内直接修改常用资料，点「保存」生效</div>' +
+      '<div class="qe-avatar-row">' +
+      '<span class="qe-avatar" id="fqAvatar"></span>' +
+      '<div class="f-photo-info"><b>头像</b>点击头像更换（自动居中裁方压缩）' +
+      '<button type="button" class="qe-avatar-del" id="fqAvatarDel">移除头像</button></div>' +
+      '</div>' +
+      '<div class="f-field"><label>姓名 *</label><input class="f-input" id="fqName" maxlength="20" value="' + esc(d.name) + '" placeholder="请输入姓名"></div>' +
+      '<div class="f-row">' +
+      '<div class="f-field"><label>辈分字</label><input class="f-input" id="fqGenWord" maxlength="4" value="' + esc(d.genWord) + '" placeholder="如：恒（选填）"></div>' +
+      '<div class="f-field"><label>性别</label><div class="f-seg" id="fqGender">' +
+      '<button type="button" data-g="male" class="' + (quickCtx.gender !== 'female' ? 'on male-on' : '') + '">男</button>' +
+      '<button type="button" data-g="female" class="' + (quickCtx.gender === 'female' ? 'on female-on' : '') + '">女</button>' +
+      '</div></div>' +
+      '</div>' +
+      '<div class="f-row">' +
+      '<div class="f-field"><label>排行（同辈第几）</label><input class="f-input" id="fqOrder" type="number" min="1" max="30" value="' + esc(d.order) + '"></div>' +
+      '<div class="f-field"><label>出生日期</label><input class="f-input" id="fqBirth" type="date" value="' + esc(d.birth) + '"></div>' +
+      '</div>' +
+      '<div class="f-field"><label>逝世日期</label>' +
+      '<input class="f-input" id="fqDeath" type="date" value="' + esc(deathVal) + '">' +
+      '<label class="f-dead-unknown"><input type="checkbox" id="fqDeadUnknown"' + (deadUnknown ? ' checked' : '') + '>已故（日期不详）</label></div>' +
+      '<div class="f-field"><label>联系电话</label><input class="f-input" id="fqPhone" type="tel" maxlength="20" value="' + esc(d.phone) + '" placeholder="选填"></div>' +
+      '<div class="f-field"><label>备注</label><textarea class="f-textarea" id="fqNote" maxlength="100" placeholder="籍贯、职业、迁居等（选填）">' + esc(d.note) + '</textarea></div>' +
+      '<div class="m-sec-title">亲属关系（快捷编辑）</div>' +
+      relRow('父亲', quickCtx.fatherId, 'father') +
+      relRow('母亲', quickCtx.motherId, 'mother') +
+      spouseRows + spouseAdd +
+      '<div class="qe-btns"><button type="button" class="btn" id="fqCancel">取消</button>' +
+      '<button type="button" class="btn primary" id="fqSave">保存</button></div>';
+
+    updateQuickAvatar();
+
+    $('fqAvatar').addEventListener('click', function () {
+      pickPhoto(function (dataUrl) {
+        if (!quickCtx) return;
+        quickCtx.photo = dataUrl;
+        quickCtx.dirty = true;
+        updateQuickAvatar();
+        toast('头像已更换，保存后生效');
+      });
+    });
+    $('fqAvatarDel').addEventListener('click', function () {
+      if (!quickCtx || !quickCtx.photo) return;
+      quickCtx.photo = '';
+      quickCtx.dirty = true;
+      updateQuickAvatar();
+    });
+    $('fqGender').querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!quickCtx) return;
+        quickCtx.gender = b.dataset.g;
+        quickCtx.dirty = true;
+        $('fqGender').querySelectorAll('button').forEach(function (x) { x.classList.remove('on', 'male-on', 'female-on'); });
+        b.classList.add('on', quickCtx.gender === 'female' ? 'female-on' : 'male-on');
+      });
+    });
+    // 已故日期不详：与完整表单一致，勾选后清空并禁用逝世日期
+    var fqDead = $('fqDeadUnknown');
+    function syncQuickDeath() {
+      $('fqDeath').disabled = fqDead.checked;
+      if (fqDead.checked) $('fqDeath').value = '';
+    }
+    fqDead.addEventListener('change', syncQuickDeath);
+    $('fqDeath').addEventListener('change', function () {
+      if ($('fqDeath').value) { fqDead.checked = false; syncQuickDeath(); }
+    });
+    syncQuickDeath();
+
+    $('memberBody').querySelectorAll('[data-qrel]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        handleQuickRel(b.dataset.qrel, b.dataset.sid || '');
+      });
+    });
+
+    $('fqCancel').addEventListener('click', function () {
+      var done = function () { quickCtx = null; openMember(id); }; // 取消不落盘，回到详情视图
+      if (quickCtx && quickCtx.dirty) {
+        showConfirm('放弃修改？', '快速编辑有未保存的修改，取消后将丢弃。', '放弃修改', done);
+      } else {
+        done();
+      }
+    });
+    $('fqSave').addEventListener('click', saveQuickEdit);
+  }
+
+  function updateQuickAvatar() {
+    var el = $('fqAvatar');
+    if (!el) return;
+    var has = quickCtx && quickCtx.photo;
+    el.innerHTML = (has ? '<img class="ph-img" src="' + quickCtx.photo + '" alt="">' : '👤') + '<i class="qe-cam">📷</i>';
+    var del = $('fqAvatarDel');
+    if (del) del.style.display = has ? '' : 'none';
+  }
+
+  // 快捷亲属关系操作：pick 弹成员选择器（带冲突过滤），clear/del 直接改草稿（保存时统一落盘）
+  function handleQuickRel(op, sid) {
+    if (!quickCtx) return;
+    var id = quickCtx.id;
+    if (op === 'father-pick' || op === 'mother-pick') {
+      var wantMale = op === 'father-pick';
+      var desc = S.descendantsOf(id); // 含本人：候选排除自己与全部后代，防止把自己/晚辈设为父辈形成环路
+      openMemberPicker(wantMale ? '选择父亲' : '选择母亲', '仅限' + (wantMale ? '男性' : '女性') + '成员，已排除本人与后代',
+        function (c) {
+          return (wantMale ? c.gender !== 'female' : c.gender === 'female') &&
+            !desc[c.id] &&
+            c.id !== (wantMale ? quickCtx.fatherId : quickCtx.motherId);
+        },
+        function (q) {
+          if (!quickCtx) return;
+          collectQuickDraft();
+          if (wantMale) quickCtx.fatherId = q.id; else quickCtx.motherId = q.id;
+          quickCtx.dirty = true;
+          renderQuickEdit();
+          toast('已选「' + q.name + '」，保存后生效');
+        });
+      return;
+    }
+    if (op === 'father-clear') { collectQuickDraft(); quickCtx.fatherId = ''; quickCtx.dirty = true; renderQuickEdit(); return; }
+    if (op === 'mother-clear') { collectQuickDraft(); quickCtx.motherId = ''; quickCtx.dirty = true; renderQuickEdit(); return; }
+    if (op === 'spouse-del') {
+      collectQuickDraft();
+      quickCtx.spouseIds = quickCtx.spouseIds.filter(function (x) { return x !== sid; });
+      quickCtx.dirty = true;
+      renderQuickEdit();
+      return;
+    }
+    if (op === 'spouse-pick') {
+      var childIds = {};
+      S.childrenOf(id).forEach(function (c) { childIds[c.id] = true; });
+      openMemberPicker('选择配偶', '已排除本人、父母、子女与现有配偶',
+        function (c) {
+          return c.id !== id &&
+            c.id !== quickCtx.fatherId && c.id !== quickCtx.motherId &&
+            !childIds[c.id] && quickCtx.spouseIds.indexOf(c.id) < 0;
+        },
+        function (q) {
+          if (!quickCtx) return;
+          collectQuickDraft();
+          quickCtx.spouseIds.push(q.id);
+          quickCtx.dirty = true;
+          renderQuickEdit();
+          toast('已选「' + q.name + '」，保存后生效');
+        });
+    }
+  }
+
+  // 保存快速编辑：草稿校验 → 更新成员 → 配偶关系双向同步 → 全视图刷新 → 回到详情
+  function saveQuickEdit() {
+    if (!quickCtx) return;
+    var id = quickCtx.id;
+    var name = $('fqName').value.trim();
+    if (!name) { toast('请填写姓名'); return; }
+    var birth = $('fqBirth').value || '';
+    var death = $('fqDeath').value || ($('fqDeadUnknown').checked ? DEATH_UNKNOWN : '');
+    if (birth && death && death !== DEATH_UNKNOWN && death < birth) { toast('逝世日期不能早于出生日期'); return; }
+    // 关系冲突兜底（选择器已过滤，此处防草稿期间数据变动）：
+    var desc = S.descendantsOf(id);
+    if (quickCtx.fatherId && desc[quickCtx.fatherId]) { toast('不能把自己或后代设为父亲'); return; }
+    if (quickCtx.motherId && desc[quickCtx.motherId]) { toast('不能把自己或后代设为母亲'); return; }
+    if (quickCtx.fatherId === quickCtx.motherId && quickCtx.fatherId) { toast('父母不能是同一人'); return; }
+
+    var doSave = function () {
+      var before = quickCtx.spBefore;
+      var newSpouses = quickCtx.spouseIds.filter(function (sid) { return !!S.get(sid); });
+      S.update(id, {
+        name: name,
+        gender: quickCtx.gender,
+        genWord: $('fqGenWord').value.trim(),
+        birth: birth,
+        death: death,
+        phone: $('fqPhone').value.trim(),
+        order: Math.max(1, parseInt($('fqOrder').value, 10) || 1),
+        note: $('fqNote').value.trim(),
+        photo: quickCtx.photo,
+        fatherId: quickCtx.fatherId,
+        motherId: quickCtx.motherId,
+        spouseIds: newSpouses
+      });
+      // 配偶关系双向同步（与 linkSpouse 语义一致）：新增方向补对方的反向链接
+      newSpouses.forEach(function (sid) {
+        var o = S.get(sid);
+        if (o && o.spouseIds.indexOf(id) < 0) S.update(sid, { spouseIds: o.spouseIds.concat(id) });
+      });
+      // 解除方向：编辑前在册、保存后不在册 → 清对方的反向链接，保持数据对称
+      before.forEach(function (sid) {
+        if (newSpouses.indexOf(sid) >= 0 || !S.get(sid)) return;
+        var o = S.get(sid);
+        if (o && o.spouseIds.indexOf(id) >= 0) {
+          S.update(sid, { spouseIds: o.spouseIds.filter(function (x) { return x !== id; }) });
+        }
+      });
+      quickCtx = null;
+      refreshViewsAfterEdit();
+      openMember(id); // 回到详情视图（详情/图谱/称呼等随渲染取最新数据）
+      toast('已保存');
+    };
+
+    var dup = S.all().some(function (q) { return q.id !== id && q.name === name; });
+    if (dup) {
+      showConfirm('存在同名成员', '家族中已有叫「' + name + '」的成员。仍要保存吗？', '仍要保存', doSave);
+    } else {
+      doSave();
+    }
+  }
+
+  // 成员数据变化后的统一刷新：当前视图 + 搜索结果 + 五服表（各自若处于打开状态）
+  function refreshViewsAfterEdit() {
+    renderCurrent();
+    if ($('searchMask').classList.contains('show')) renderSearch($('searchInput').value.trim());
+    if ($('fuMask').classList.contains('show')) renderFuSheet();
+  }
+
+  // 通用成员选择器（复用 centerMask 弹层）：filterFn 过滤候选，选中回调 cb(person)
+  function openMemberPicker(title, sub, filterFn, cb) {
+    var all = S.all().filter(filterFn);
+    if (!all.length) { toast('没有可选择的成员'); return; }
+    var rows = all.map(function (p) {
+      return '<div class="row-item ' + p.gender + (p.death ? ' dead' : '') + '" data-id="' + p.id + '">' +
+        '<span class="p-avatar">' + avInner(p) + '</span>' +
+        '<div class="r-main"><div class="r-name">' + esc(p.name) + '</div>' +
+        '<div class="r-sub">' + genCN(S.genOf(p.id)) + '世' + (p.birth ? ' · ' + p.birth.replace(/-/g, '.') : '') + (p.genWord ? ' · ' + esc(p.genWord) + '字辈' : '') + '</div></div>' +
+        '</div>';
+    }).join('');
+    $('centerBody').innerHTML =
+      '<div class="f-title">' + esc(title) + '</div>' +
+      '<div class="f-sub">' + esc(sub) + '</div>' +
+      '<div class="center-list">' + rows + '</div>';
+    $('centerBody').querySelectorAll('[data-id]').forEach(function (r) {
+      r.addEventListener('click', function () {
+        var q = S.get(r.dataset.id);
+        closeSheet('centerMask');
+        if (q) cb(q);
+      });
+    });
+    openSheet('centerMask');
+  }
+
   /* ================= 编辑 / 添加表单 ================= */
 
   var formCtx = null;
@@ -1110,7 +1447,17 @@
 
   // 压缩照片：中心裁方 → 400px JPEG → dataURL（单张约25~40KB，随主数据进 localStorage 与备份；
   // 400px 保证成员详情放大查看时依然清晰）
+  // v1.5.0 加固：格式/体积前置校验，读图与解析的每个失败分支都有明确 toast（手机端不再"点了没反应"）
   function compressPhoto(file, cb) {
+    if (!file) return;
+    if (file.type && file.type.indexOf('image/') !== 0) {
+      toast('仅支持图片文件（JPG/PNG/WebP 等）');
+      return;
+    }
+    if (file.size > PHOTO_MAX_BYTES) {
+      toast('图片超过 ' + PHOTO_MAX_MB + 'MB 上限，请先压缩或换一张');
+      return;
+    }
     var fr = new FileReader();
     fr.onload = function () {
       var img = new Image();
@@ -1127,8 +1474,22 @@
       img.onerror = function () { toast('照片解析失败，请换一张试试'); };
       img.src = fr.result;
     };
-    fr.onerror = function () { toast('照片读取失败'); };
-    fr.readAsDataURL(file);
+    fr.onerror = function () { toast('照片读取失败，请重试'); };
+    try {
+      fr.readAsDataURL(file);
+    } catch (e) {
+      toast('照片读取失败，请重试');
+    }
+  }
+
+  // 照片选择统一入口：先登记回调再唤起系统相册；change 事件按 photoPickCb 分发到
+  // 完整表单或快速编辑各自的草稿（v1.5.0，详情见 boot 内 #fPhotoFile 监听）
+  var photoPickCb = null;
+  function pickPhoto(cb) {
+    var inp = $('fPhotoFile');
+    inp.value = ''; // 先清空，保证连续两次选同一张图片也能触发 change
+    photoPickCb = cb;
+    inp.click(); // Android WebView 侧依赖 MainActivity 的 onShowFileChooser 实现，取消/不支持时无 change 事件
   }
   function updatePhotoUI() {
     var prev = $('fPhotoPrev');
@@ -1174,6 +1535,7 @@
     var defaults = {
       name: editing ? p.name : '',
       gender: editing ? p.gender : guessGender(ctx.rel),
+      genWord: editing ? (p.genWord || '') : '',
       birth: editing ? p.birth : '',
       death: editing ? p.death : '',
       phone: editing ? p.phone : '',
@@ -1215,18 +1577,19 @@
       '</div>' +
       '<div class="f-field"><label>姓名 *</label><input class="f-input" id="fName" maxlength="20" value="' + esc(defaults.name) + '" placeholder="请输入姓名"></div>' +
       '<div class="f-row">' +
+      '<div class="f-field"><label>辈分字</label><input class="f-input" id="fGenWord" maxlength="4" value="' + esc(defaults.genWord) + '" placeholder="如：恒（选填）"></div>' +
       '<div class="f-field"><label>性别</label><div class="f-seg" id="fGender">' +
       '<button data-g="male" class="' + (defaults.gender !== 'female' ? 'on male-on' : '') + '">男</button>' +
       '<button data-g="female" class="' + (defaults.gender === 'female' ? 'on female-on' : '') + '">女</button>' +
       '</div></div>' +
-      '<div class="f-field"><label>排行（同辈第几）</label><input class="f-input" id="fOrder" type="number" min="1" max="30" value="' + defaults.order + '"></div>' +
       '</div>' +
       '<div class="f-row">' +
+      '<div class="f-field"><label>排行（同辈第几）</label><input class="f-input" id="fOrder" type="number" min="1" max="30" value="' + defaults.order + '"></div>' +
       '<div class="f-field"><label>出生日期</label><input class="f-input" id="fBirth" type="date" value="' + esc(defaults.birth) + '"></div>' +
-      '<div class="f-field" id="fDeathField" style="display:' + (defaults.death || !editing ? '' : '') + '"><label>逝世日期</label>' +
+      '</div>' +
+      '<div class="f-field" id="fDeathField"><label>逝世日期</label>' +
       '<input class="f-input" id="fDeath" type="date" value="' + esc(deadUnknown ? '' : defaults.death) + '">' +
       '<label class="f-dead-unknown"><input type="checkbox" id="fDeadUnknown"' + (deadUnknown ? ' checked' : '') + '>已故（日期不详）</label></div>' +
-      '</div>' +
       '<div class="f-field"><label>联系电话</label><input class="f-input" id="fPhone" type="tel" maxlength="20" value="' + esc(defaults.phone) + '" placeholder="选填"></div>' +
       '<div class="f-field"><label>备注</label><textarea class="f-textarea" id="fNote" maxlength="100" placeholder="籍贯、职业、迁居等（选填）">' + esc(defaults.note) + '</textarea></div>' +
       '<button class="btn primary block f-submit" id="fSubmit">' + (editing ? '保存修改' : '确认添加') + '</button>';
@@ -1241,8 +1604,10 @@
     });
     updatePhotoUI();
     $('fPhotoPrev').addEventListener('click', function () {
-      $('fPhotoFile').value = '';
-      $('fPhotoFile').click();
+      pickPhoto(function (dataUrl) {
+        formPhotoDraft = dataUrl;
+        updatePhotoUI();
+      });
     });
     $('fPhotoDel').addEventListener('click', function () {
       formPhotoDraft = '';
@@ -1303,6 +1668,7 @@
     var patch = {
       name: name,
       gender: gender,
+      genWord: ($('fGenWord').value || '').trim(),
       birth: birth,
       death: death,
       phone: $('fPhone').value.trim(),
@@ -1315,7 +1681,7 @@
     if (formCtx.mode === 'edit') {
       S.update(formCtx.targetId, patch);
       closeSheet('formMask');
-      renderCurrent();
+      refreshViewsAfterEdit(); // 同步刷新图谱/册谱/发现/我的 + 打开中的搜索与五服表
       toast('已保存');
       return;
     }
@@ -1420,7 +1786,9 @@
     var list = all;
     if (kw) {
       list = all.filter(function (p) {
-        return p.name.indexOf(kw) >= 0 || p.phone.indexOf(kw) >= 0 || (p.note || '').indexOf(kw) >= 0;
+        // 姓名 + 辈分字 + 电话 + 备注 联合匹配（辈分字为 v1.5.0 新增，旧数据为空不影响）
+        return p.name.indexOf(kw) >= 0 || (p.genWord || '').indexOf(kw) >= 0 ||
+          p.phone.indexOf(kw) >= 0 || (p.note || '').indexOf(kw) >= 0;
       });
     }
     if (!list.length) {
@@ -1458,12 +1826,15 @@
     try { firstRun = !localStorage.getItem('mf_meta_v1'); } catch (e) { /* 忽略 */ }
     S.load();
     S.onQuota = function () { toast('存储空间不足，建议导出备份或删除部分照片'); };
+    // 头像选择 change 分发：结果交给 pickPhoto 登记的回调（完整表单 / 快速编辑各自更新草稿与预览）；
+    // 未选文件（用户取消）静默返回——与系统相册取消行为一致，不打扰
     $('fPhotoFile').addEventListener('change', function (e) {
       var f = e.target.files && e.target.files[0];
       if (!f) return;
+      var cb = photoPickCb;
+      photoPickCb = null;
       compressPhoto(f, function (dataUrl) {
-        formPhotoDraft = dataUrl;
-        updatePhotoUI();
+        if (cb) cb(dataUrl);
       });
     });
     $('fAlbumFile').addEventListener('change', function (e) {

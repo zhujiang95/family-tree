@@ -4,7 +4,8 @@
  *   data = { familyName, centerId(旧版视图中心，仅作回退), demo, families:[族谱注册表], persons:{} }
  *   family = { code:'fam*', name:'朱氏', createdAt }   // 族谱注册表：按姓氏/家族隔离数据
  *   person = { id, familyCode(所属族谱), name, gender:'male'|'female', birth, death, phone,
- *              order, note, photo, album:[], fatherId, motherId, spouseIds:[] }
+ *              order, note, genWord(辈分字，v1.5.0 新增可选字段，旧数据缺失为空串),
+ *              photo, album:[], fatherId, motherId, spouseIds:[] }
  *   photo = 前端 canvas 压缩后的方形头像 dataURL（JPEG 400px, ~25~40KB），
  *   album = 生活相册（最多 10 张，压缩方式同头像），随主数据一起进 localStorage 与导出备份
  * 设备级状态（不参与多端同步，localStorage mf_ui_v1）：
@@ -184,6 +185,8 @@ window.MF = window.MF || {};
         phone: p.phone || '',
         order: p.order || 1,
         note: p.note || '',
+        // 辈分字（字辈）：纯展示/搜索属性，缺省空串兼容旧数据；不参与世代推导（世代仅由父母链计算）
+        genWord: typeof p.genWord === 'string' ? p.genWord.slice(0, 4) : '',
         photo: (typeof p.photo === 'string' && p.photo.indexOf('data:image/') === 0) ? p.photo : '',
         album: (Array.isArray(p.album) ? p.album : [])
           .filter(function (x) { return typeof x === 'string' && x.indexOf('data:image/') === 0; })
@@ -686,22 +689,22 @@ window.MF = window.MF || {};
     demo: true,
     families: [{ code: 'fam1', name: '朱氏', createdAt: 0 }],
     persons: {
-      p01: { id: 'p01', name: '朱延庆', gender: 'male', birth: '1930-04-12', death: '2008-11-03', phone: '', order: 1, note: '一世祖，世居微山湖畔，务农传家。', fatherId: '', motherId: '', spouseIds: [] },
-      p02: { id: 'p02', name: '朱英长', gender: 'male', birth: '1952-06-20', death: '2019-02-14', phone: '', order: 1, note: '', fatherId: 'p01', motherId: '', spouseIds: ['p03'] },
+      p01: { id: 'p01', name: '朱延庆', gender: 'male', birth: '1930-04-12', death: '2008-11-03', phone: '', order: 1, note: '一世祖，世居微山湖畔，务农传家。', genWord: '延', fatherId: '', motherId: '', spouseIds: [] },
+      p02: { id: 'p02', name: '朱英长', gender: 'male', birth: '1952-06-20', death: '2019-02-14', phone: '', order: 1, note: '', genWord: '英', fatherId: 'p01', motherId: '', spouseIds: ['p03'] },
       p03: { id: 'p03', name: '王秀英', gender: 'female', birth: '1953-09-08', death: '', phone: '13853748291', order: 1, note: '', fatherId: '', motherId: '', spouseIds: ['p02'] },
-      p04: { id: 'p04', name: '朱西椿', gender: 'male', birth: '1974-03-18', death: '', phone: '13905371234', order: 1, note: '', fatherId: 'p02', motherId: 'p03', spouseIds: ['p05'] },
+      p04: { id: 'p04', name: '朱西椿', gender: 'male', birth: '1974-03-18', death: '', phone: '13905371234', order: 1, note: '', genWord: '西', fatherId: 'p02', motherId: 'p03', spouseIds: ['p05'] },
       p05: { id: 'p05', name: '丁秀兰', gender: 'female', birth: '1975-07-22', death: '', phone: '', order: 1, note: '', fatherId: '', motherId: '', spouseIds: ['p04'] },
-      p06: { id: 'p06', name: '朱西杨', gender: 'male', birth: '1977-10-05', death: '', phone: '', order: 2, note: '', fatherId: 'p02', motherId: 'p03', spouseIds: [] },
-      p07: { id: 'p07', name: '朱西柳', gender: 'female', birth: '1980-01-26', death: '', phone: '', order: 3, note: '', fatherId: 'p02', motherId: 'p03', spouseIds: ['p08'] },
+      p06: { id: 'p06', name: '朱西杨', gender: 'male', birth: '1977-10-05', death: '', phone: '', order: 2, note: '', genWord: '西', fatherId: 'p02', motherId: 'p03', spouseIds: [] },
+      p07: { id: 'p07', name: '朱西柳', gender: 'female', birth: '1980-01-26', death: '', phone: '', order: 3, note: '', genWord: '西', fatherId: 'p02', motherId: 'p03', spouseIds: ['p08'] },
       p08: { id: 'p08', name: '马建军', gender: 'male', birth: '1978-05-16', death: '', phone: '15853709876', order: 1, note: '', fatherId: '', motherId: '', spouseIds: ['p07'] },
-      p09: { id: 'p09', name: '朱恒祥', gender: 'male', birth: '1996-08-02', death: '', phone: '18553788017', order: 1, note: '现居济南，从事软件行业。', fatherId: 'p04', motherId: 'p05', spouseIds: ['p10'] },
+      p09: { id: 'p09', name: '朱恒祥', gender: 'male', birth: '1996-08-02', death: '', phone: '18553788017', order: 1, note: '现居济南，从事软件行业。', genWord: '恒', fatherId: 'p04', motherId: 'p05', spouseIds: ['p10'] },
       p10: { id: 'p10', name: '金兰美', gender: 'female', birth: '1997-12-11', death: '', phone: '', order: 1, note: '', fatherId: '', motherId: '', spouseIds: ['p09'] },
-      p11: { id: 'p11', name: '朱恒叶', gender: 'female', birth: '1998-12-24', death: '', phone: '', order: 2, note: '', fatherId: 'p04', motherId: 'p05', spouseIds: ['p12'] },
+      p11: { id: 'p11', name: '朱恒叶', gender: 'female', birth: '1998-12-24', death: '', phone: '', order: 2, note: '', genWord: '恒', fatherId: 'p04', motherId: 'p05', spouseIds: ['p12'] },
       p12: { id: 'p12', name: '段成运', gender: 'male', birth: '1996-02-09', death: '', phone: '', order: 1, note: '', fatherId: '', motherId: '', spouseIds: ['p11'] },
-      p13: { id: 'p13', name: '朱恒杨', gender: 'male', birth: '2000-04-30', death: '', phone: '', order: 1, note: '', fatherId: 'p06', motherId: '', spouseIds: [] },
+      p13: { id: 'p13', name: '朱恒杨', gender: 'male', birth: '2000-04-30', death: '', phone: '', order: 1, note: '', genWord: '恒', fatherId: 'p06', motherId: '', spouseIds: [] },
       p14: { id: 'p14', name: '马晓芸', gender: 'female', birth: '2002-12-14', death: '', phone: '', order: 1, note: '', fatherId: 'p08', motherId: 'p07', spouseIds: [] },
-      p15: { id: 'p15', name: '朱广福', gender: 'male', birth: '2018-06-15', death: '', phone: '', order: 1, note: '', fatherId: 'p09', motherId: 'p10', spouseIds: [] },
-      p16: { id: 'p16', name: '朱广英', gender: 'female', birth: '2020-10-08', death: '', phone: '', order: 2, note: '', fatherId: 'p09', motherId: 'p10', spouseIds: [] },
+      p15: { id: 'p15', name: '朱广福', gender: 'male', birth: '2018-06-15', death: '', phone: '', order: 1, note: '', genWord: '广', fatherId: 'p09', motherId: 'p10', spouseIds: [] },
+      p16: { id: 'p16', name: '朱广英', gender: 'female', birth: '2020-10-08', death: '', phone: '', order: 2, note: '', genWord: '广', fatherId: 'p09', motherId: 'p10', spouseIds: [] },
       p17: { id: 'p17', name: '段元佑', gender: 'male', birth: '2019-03-27', death: '', phone: '', order: 1, note: '', fatherId: 'p12', motherId: 'p11', spouseIds: [] },
       p18: { id: 'p18', name: '段元春', gender: 'female', birth: '2021-08-19', death: '', phone: '', order: 2, note: '', fatherId: 'p12', motherId: 'p11', spouseIds: [] },
       p19: { id: 'p19', name: '朱浩宇', gender: 'male', birth: '2022-05-06', death: '', phone: '', order: 1, note: '', fatherId: 'p13', motherId: '', spouseIds: [] }

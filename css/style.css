@@ -924,3 +924,77 @@ html[data-theme="dark"] .fam-main b { color: var(--ink); }
 html[data-theme="dark"] .fu-group-name { color: #4d8a76; }
 html[data-theme="dark"] .fu-row { background: #37342c; }
 html[data-theme="dark"] .fu-dead { color: #9a948a; border-color: #4a463c; }
+
+.act-grid button:nth-child(5) { grid-column: span 4; }
+
+/* ================= 快速编辑（成员详情弹层内联，v1.5.0） ================= */
+
+.qe-avatar-row { display: flex; align-items: center; gap: 14px; padding: 4px 0 12px; }
+.qe-avatar {
+  width: 64px; height: 64px; flex: none;
+  border-radius: 50%;
+  border: 1.5px dashed #b9af99;
+  background: var(--bg);
+  display: grid; place-items: center;
+  font-size: 26px;
+  color: var(--muted);
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+}
+.qe-avatar:active { border-color: var(--primary); color: var(--primary-deep); }
+.qe-avatar .qe-cam {
+  position: absolute; right: -2px; bottom: -2px;
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #f2efe6;
+  font-size: 11px; line-height: 1;
+  font-style: normal;
+  display: grid; place-items: center;
+  box-shadow: var(--shadow-sm);
+}
+.qe-avatar-del {
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #e5c4b5;
+  color: #b6482e;
+  font-size: 11px;
+  background: var(--surface);
+}
+.qe-avatar-del[hidden] { display: none; }
+
+/* 快捷亲属关系行 */
+.qe-rel-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 0;
+  font-size: 13px;
+  border-bottom: 1px dashed var(--line);
+}
+.qe-rel-row:last-of-type { border-bottom: none; }
+.qe-rel-row .ir-label { flex: none; width: 60px; color: var(--muted); }
+.qe-rel-name { flex: 1; min-width: 0; color: var(--ink); word-break: break-all; }
+.qe-rel-none { font-style: normal; color: var(--muted); font-size: 12px; }
+.qe-rel-op {
+  flex: none;
+  font-size: 11px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(51, 112, 95, .4);
+  background: rgba(51, 112, 95, .07);
+  color: var(--primary-deep);
+}
+.qe-rel-op:active { background: var(--primary-soft); }
+.qe-rel-op.del { border-color: #e5c4b5; background: var(--surface); color: #b6482e; }
+.qe-rel-op.del:active { background: var(--accent-soft); }
+
+/* 保存 / 取消按钮组 */
+.qe-btns { display: flex; gap: 10px; margin-top: 16px; }
+.qe-btns .btn { flex: 1; }
+
+/* 暗夜模式：仅补硬编码色，其余走公共变量（--bg/--line/--muted 等由 theme-dark.css 重映射） */
+html[data-theme="dark"] .qe-avatar { border-color: #57523f; }
+html[data-theme="dark"] .qe-avatar-del,
+html[data-theme="dark"] .qe-rel-op.del { border-color: #6e5342; color: #e39a6a; background: #37342c; }
+html[data-theme="dark"] .qe-rel-op { border-color: #4d8a76; background: #2e4038; color: #4d8a76; }

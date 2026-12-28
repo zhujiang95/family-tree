@@ -1,21 +1,118 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.zhujiang.minifamily"
-    android:versionCode="4"
-    android:versionName="1.2.0">
+    package="com.zhujiang.xiaojiating"
+    android:versionCode="29"
+    android:versionName="2.1.1">
 
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
 
+  <!-- WebView 页面内 fetch（天气/同步）必需，缺失时全部网络请求静默失败 -->
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <!-- 热更新：下载 NAS 上的新 APK 后调起系统安装器（Android 8+ 还需在系统设置里授权「安装未知应用」） -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <!-- 通讯录模块：与手机系统通讯录双向同步（读取 + 写入，运行时动态申请） -->
+  <uses-permission android:name="android.permission.READ_CONTACTS"/>
+  <uses-permission android:name="android.permission.WRITE_CONTACTS"/>
+
   <application
-      android:label="小家族"
+      android:label="小家庭"
       android:icon="@mipmap/ic_launcher"
       android:usesCleartextTraffic="true"
       android:supportsRtl="true">
-    <activity android:name=".MainActivity" android:exported="true">
+    <!-- singleTask：桌面小组件深链复用已有实例（onNewIntent 路由到模块页，避免叠多个主页） -->
+    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
+    <!-- 极简 FileProvider（无 androidx 依赖）：把下载好的 APK 以 content:// 形式提供给系统安装器 -->
+    <provider
+        android:name=".UpdateFileProvider"
+        android:authorities="com.zhujiang.xiaojiating.fileprovider"
+        android:exported="false"
+        android:grantUriPermissions="true"/>
+    <!-- 桌面小组件：系统通过 APPWIDGET_UPDATE 定期刷新（updatePeriodMillis 30 分钟） -->
+    <receiver android:name=".XjtWidgetProvider" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info"/>
+    </receiver>
+    <!-- 列表小组件：待办速览（今日事项/待办/临近到期），共用 widget_data.json -->
+    <receiver android:name=".XjtListWidgetProvider" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_list_info"/>
+    </receiver>
+    <!-- 以下 9 个为奶油米色风小组件：数据共用 widget_data.json，点击深链到对应模块页 -->
+    <!-- 四象限概览（4×2）：2×2 格子=图标+计数+象限名 -->
+    <receiver android:name=".XjtQuadWidgetProvider" android:label="四象限概览" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quad_info"/>
+    </receiver>
+    <!-- 象限待办列表（4×3）：4 个象限 receiver 共用 widget_quad_list_info -->
+    <receiver android:name=".XjtQuadList0WidgetProvider" android:label="象限待办·重要且紧急" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quad_list_info"/>
+    </receiver>
+    <receiver android:name=".XjtQuadList1WidgetProvider" android:label="象限待办·重要不紧急" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quad_list_info"/>
+    </receiver>
+    <receiver android:name=".XjtQuadList2WidgetProvider" android:label="象限待办·紧急不重要" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quad_list_info"/>
+    </receiver>
+    <receiver android:name=".XjtQuadList3WidgetProvider" android:label="象限待办·不紧急不重要" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quad_list_info"/>
+    </receiver>
+    <!-- 今日待办（2×4 竖版）：dueToday 最多 6 行，cal 来源行深链时间日历 -->
+    <receiver android:name=".XjtTodayWidgetProvider" android:label="今日待办" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info"/>
+    </receiver>
+    <!-- 即将到期·待办（2×4 竖版）：dueSoon 最多 6 行 -->
+    <receiver android:name=".XjtDueWidgetProvider" android:label="即将到期·待办" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_due_info"/>
+    </receiver>
+    <!-- 家当临期提醒（4×3）：belDue 最多 4 行，行深链定位家当 -->
+    <receiver android:name=".XjtBelDueWidgetProvider" android:label="家当临期提醒" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_beldue_info"/>
+    </receiver>
+    <!-- 家当快捷入口（4×2）：3×2 格子=分类 icon+name+件数，深链家当管理 -->
+    <receiver android:name=".XjtBelQuickWidgetProvider" android:label="家当快捷入口" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_belquick_info"/>
+    </receiver>
+    <!-- 待办清单交互组件（4×3，req9.2）：行点击勾选/取消、＋快捷新增、⚙组件设置，共用 widget_data.json -->
+    <receiver android:name=".XjtTodoWidgetProvider" android:label="待办清单" android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_todo_info"/>
+    </receiver>
   </application>
 </manifest>

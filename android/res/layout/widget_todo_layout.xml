@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 待办清单交互小组件（4×3，req9.2）：顶部标题+日期/＋/⚙，中部 8 个可点行容器（行内单 TextView），
+     底部 HH:mm 更新时间。仅用 RemoteViews 支持的容器/控件（LinearLayout/TextView）。
+     textColor 为亮色默认值，渲染时 Provider 按系统深浅色覆盖；背景由 applyBg 按 cfg.todo.opacity 换 8 档 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wtd_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_bg_light_70"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/wtd_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="#3A3630"
+            android:text="待办清单"/>
+
+        <TextView
+            android:id="@+id/wtd_date"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
+            android:textSize="10sp"
+            android:textColor="#8A8276"
+            android:text="12/27"/>
+
+        <!-- weight=1 弹性空隙（RemoteViews 不保证支持裸 View，用空文本 TextView 兜底） -->
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"/>
+
+        <TextView
+            android:id="@+id/wtd_add"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="10dp"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="#C05A3A"
+            android:text="＋"/>
+
+        <TextView
+            android:id="@+id/wtd_cfg"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="10dp"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:textSize="13sp"
+            android:textColor="#C05A3A"
+            android:text="⚙"/>
+    </LinearLayout>
+
+    <!-- 行容器 0..7：容器绑行点击（wt=toggle&tid），行内单 TextView 承载 ☐/☑ 文案 -->
+    <LinearLayout
+        android:id="@+id/wtd_r0"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wtd_t0"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="#5A544A"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text=""/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/wtd_r1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wtd_t1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="#5A544A"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text=""/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/wtd_r2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wtd_t2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="#5A544A"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text=""/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/wtd_r3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wtd_t3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="#5A544A"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text=""/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/wtd_r4"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wtd_t4"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="#5A544A"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text=""/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/wtd_r5"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wtd_t5"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="#5A544A"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text=""/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/wtd_r6"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wtd_t6"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="#5A544A"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text=""/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/wtd_r7"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wtd_t7"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="#5A544A"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text=""/>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/wtd_empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:textSize="12sp"
+        android:textColor="#8A8276"
+        android:visibility="gone"
+        android:text=""/>
+
+    <!-- 弹性空隙把更新时间压到底部 -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"/>
+
+    <TextView
+        android:id="@+id/wtd_time"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="right"
+        android:textSize="10sp"
+        android:textColor="#8A8276"
+        android:visibility="gone"
+        android:text=""/>
+</LinearLayout>

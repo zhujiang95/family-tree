@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 即将到期待办小组件元信息：约 2x4 格（竖版），可横向/纵向拉伸；系统每 30 分钟定期刷新。
+     previewLayout 仅 API 31+ 生效（低版本忽略该属性），previewImage 供低版本选择器显示 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="310dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="4"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="180dp"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_due_layout"
+    android:previewLayout="@layout/widget_due_layout"
+    android:previewImage="@drawable/widget_preview_due"
+    android:widgetCategory="home_screen"
+    android:resizeMode="horizontal|vertical"/>

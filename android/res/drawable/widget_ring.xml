@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 待办行前空心圆环：深棕描边约 60% 不透明度，16dp 圆形 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <stroke
+        android:width="2dp"
+        android:color="#994A3B2A"/>
+    <size
+        android:width="16dp"
+        android:height="16dp"/>
+</shape>

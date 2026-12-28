@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小组件元信息：minSdk 24 兼容写法（minWidth/minHeight）与 API 31+ 写法（targetCellWidth/targetCellHeight）并存，
+     旧系统读前者，新系统以后者为准；previewLayout 仅 API 31+ 生效（低版本忽略该属性），previewImage 供低版本选择器显示 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_layout"
+    android:previewLayout="@layout/widget_layout"
+    android:previewImage="@drawable/widget_preview_main"
+    android:widgetCategory="home_screen"
+    android:resizeMode="horizontal|vertical"/>

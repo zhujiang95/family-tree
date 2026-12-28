@@ -1,13 +1,28 @@
 #!/bin/bash
-# 小家族 启停控制：以 server.py 托管家谱页面 + /api/data 共享数据接口
-APPDEST="${TRIM_APPDEST:-/var/apps/minifamily/target}"
-PKGVAR="${TRIM_PKGVAR:-/var/apps/minifamily/var}"
-WWWDIR="$APPDEST"
-PORT="${TRIM_SERVICE_PORT:-8093}"
-PID_FILE="$PKGVAR/app.pid"
-LOG_FILE="$PKGVAR/app.log"
+# Xiao Jia Ting start/stop control: server.py hosts static pages + /api/data (seq sections) + /api/migrate + /api/weather
+APPDEST="${TRIM_APPDEST:-/var/apps/mini-family}"
+# 日志/PID 优先放 /volN/@appshare/<app>（v1.2.0 实测：飞牛「应用文件」区的物理基址是
+# @appshare，用户可在文件管理器直接查看 app.log）；不可写时依次回落 @appdata、安装目录
+APPSHARE="/vol1/@appshare/mini-family"
+PKGVAR="${TRIM_PKGVAR:-/vol1/@appdata/mini-family}"
+SHARE_DIR="$APPDEST/shares/mini-family"
+WWWDIR="$APPDEST/www"
+PORT="${TRIM_SERVICE_PORT:-8090}"
 
-mkdir -p "$PKGVAR"
+DATA_DIR=""
+if mkdir -p "$APPSHARE" 2>/dev/null && [ -w "$APPSHARE" ]; then
+  DATA_DIR="$APPSHARE"
+elif mkdir -p "$PKGVAR" 2>/dev/null && [ -w "$PKGVAR" ]; then
+  DATA_DIR="$PKGVAR"
+else
+  mkdir -p "$SHARE_DIR" 2>/dev/null || true
+  DATA_DIR="$SHARE_DIR"
+fi
+PID_FILE="$DATA_DIR/app.pid"
+LOG_FILE="$DATA_DIR/app.log"
+
+# 旧版本可能把 PID 文件留在了其他位置，stop 时全部尝试清理，防止旧进程残留占端口
+LEGACY_PID_FILES="$PKGVAR/app.pid $SHARE_DIR/app.pid /var/apps/mini-family/var/app.pid $APPSHARE/app.pid"
 
 find_python() {
   if [ -x /var/apps/python312/target/bin/python3 ]; then
@@ -34,29 +49,44 @@ start_server() {
   if is_running; then
     exit 0
   fi
-  # 端口占用检查
+  # port occupancy check
   if "$PY" -c "import socket;s=socket.socket();s.settimeout(1);exit(0 if s.connect_ex(('127.0.0.1',$PORT))==0 else 1)" 2>/dev/null; then
     echo "端口 $PORT 已被其他程序占用" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
     exit 1
   fi
-  nohup env TRIM_WWW="$WWWDIR" TRIM_PKGVAR="$PKGVAR" TRIM_SERVICE_PORT="$PORT" \
-    "$PY" "$APPDEST/server.py" >>"$LOG_FILE" 2>&1 &
+  nohup "$PY" "$APPDEST/server.py" >>"$LOG_FILE" 2>&1 &
   echo $! > "$PID_FILE"
   sleep 1
-  if ! is_running; then
-    echo "服务启动失败，详见 $LOG_FILE" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
-    exit 1
+  if is_running; then
+    exit 0
   fi
-  exit 0
+  # 自热更兜底（v2.1.6）：OTA 换入的 server.py 若启动即崩，回滚 server.py.bak 再试一次
+  if [ -f "$APPDEST/server.py.bak" ]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') server start failed; rollback server.py.bak and retry" >>"$LOG_FILE"
+    mv -f "$APPDEST/server.py" "$APPDEST/server.py.bad" 2>/dev/null
+    mv -f "$APPDEST/server.py.bak" "$APPDEST/server.py"
+    nohup "$PY" "$APPDEST/server.py" >>"$LOG_FILE" 2>&1 &
+    echo $! > "$PID_FILE"
+    sleep 1
+    if is_running; then
+      rm -f "$APPDEST/server.py.bad"
+      exit 0
+    fi
+    # 回滚后仍失败：保留 server.py.bad 供排查，走统一失败出口
+  fi
+  echo "服务启动失败，详见 $LOG_FILE" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+  exit 1
 }
 
 stop_server() {
-  if is_running; then
-    kill "$(cat "$PID_FILE")" 2>/dev/null
-    sleep 1
-    kill -9 "$(cat "$PID_FILE")" 2>/dev/null
-  fi
-  rm -f "$PID_FILE"
+  for f in "$PID_FILE" $LEGACY_PID_FILES; do
+    if [ -f "$f" ]; then
+      kill "$(cat "$f")" 2>/dev/null
+      sleep 1
+      kill -9 "$(cat "$f")" 2>/dev/null
+      rm -f "$f"
+    fi
+  done
   exit 0
 }
 

@@ -1,175 +1,145 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#33705f">
-  <title>族谱</title>
-  <link rel="stylesheet" href="css/style.css?v=20261227c">
-  <!-- 暗夜模式：先加载主题脚本（恢复上次主题，避免闪烁），再叠加暗色变量覆盖 -->
-  <script src="../../js/theme.js"></script>
-  <link rel="stylesheet" href="../../css/theme-dark.css?v=1.0.1">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>小家庭</title>
+  <link rel="stylesheet" href="css/home.css?v=20261227b">
+  <script src="js/theme.js"></script>
+  <link rel="stylesheet" href="css/theme-dark.css?v=1.0.1">
 </head>
-<body data-view="tree">
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-seal">家</span>
-      <div class="brand-text">
-        <h1>族谱</h1>
-        <span id="familySub">朱氏</span>
+<body>
+  <div id="app">
+    <!-- 顶部信息区 -->
+    <header id="hero">
+      <div id="date-line">
+        <span id="date-big"></span>
+        <span id="date-week"></span>
+        <button id="btn-settings" class="icon-btn" aria-label="设置">&#9881;</button>
       </div>
-    </div>
-    <div class="topbar-tools" id="treeTools">
-      <button class="icon-btn" id="btnTheme" title="深浅色切换">🌓</button>
-      <button class="icon-btn" id="btnHome" title="返回小家庭" style="display:none">⌂</button>
-      <div class="segmented" id="filterTabs">
-        <button data-filter="all" class="on">全部</button>
-        <button data-filter="paternal">父系</button>
-        <button data-filter="maternal">母系</button>
-        <button data-filter="near">近亲</button>
+      <div id="lunar-line">
+        <span id="lunar-txt"></span>
+        <span id="date-wx" class="date-wx hidden"></span><!-- 天气并入日期区，失败静默隐藏 -->
       </div>
-      <button class="icon-btn" id="btnSearch" aria-label="搜索">
-        <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-      </button>
-    </div>
-  </header>
+    </header>
 
-  <main id="main">
-    <!-- 树谱 -->
-    <section id="view-tree" class="view active">
-      <div id="treeViewport">
-        <div id="treeCanvas">
-          <svg id="treeLinks"></svg>
-          <div id="treeNodes"></div>
+    <!-- 中部卡片（可滚动） -->
+    <main id="cards">
+      <section id="almanac-card" class="card">
+        <div class="card-title">今日黄历<button class="btn-fold" data-fold="almanac" aria-label="折叠">▾</button></div>
+        <div id="almanac-body" class="almanac-grid"></div>
+      </section>
+      <!-- 倒计时（到期提醒/纪念日/节日/生日） -->
+      <section id="countdown-card" class="card">
+        <div class="card-title">倒计时
+          <div id="cd-range" class="cd-chips" aria-label="倒计时显示范围">
+            <button type="button" data-days="30">1月</button>
+            <button type="button" data-days="feb">2月</button>
+            <button type="button" data-days="90">3月</button>
+            <button type="button" data-days="180">半年</button>
+            <button type="button" data-days="365">1年</button>
+            <button type="button" data-days="0">全部</button>
+            <button type="button" data-days="custom" title="自定义天数">自定义</button>
+          </div>
+          <button class="btn-fold" data-fold="countdown" aria-label="折叠">▾</button>
         </div>
-        <div id="genRail"></div>
-        <div class="zoom-ctrl">
-          <button id="zoomIn">＋</button>
-          <button id="zoomOut">－</button>
-          <button id="zoomFit" title="适配屏幕">⌂</button>
-        </div>
-        <div class="empty-tip" id="treeEmpty" hidden>
-          <div class="empty-art">🌳</div>
-          <p>还没有家族成员</p>
-          <button class="btn primary" id="btnCreateFirst">创建第一位家人</button>
-        </div>
+        <div id="countdown-body"></div>
+      </section>
+      <!-- 今日菜谱（家庭菜谱模块排菜联动，可折叠，点击行看菜谱详情） -->
+      <section id="recipe-card" class="card">
+        <div class="card-title">今日菜谱<button class="btn-fold" data-fold="recipe" aria-label="折叠">▾</button></div>
+        <div id="recipe-body"></div>
+      </section>
+      <!-- 预留：后续扩展卡片（生日提醒/倒计时等） -->
+      <section id="extra-cards"></section>
+    </main>
+
+    <!-- 底部模块宫格 -->
+    <footer id="dock-wrap">
+      <div id="dock-bar" class="hidden">
+        <span>长按图标可拖动排序</span>
+        <button id="btn-dock-done">完成</button>
       </div>
-      <div class="stat-pill" id="statPill"></div>
-      <div class="mode-chip" id="branchChip" hidden>仅看此分支 · <b>点击恢复</b></div>
-      <div class="mode-chip demo" id="demoChip" hidden>🎭 示例数据 · 可在「我的」中清空</div>
-      <div class="fab-col">
-        <button class="fab" id="fabInvite">邀请</button>
-        <button class="fab alt" id="fabPrint">印刷</button>
-      </div>
-    </section>
+      <div id="dock"></div>
+      <div id="version">v<span class="ver-num"></span></div>
+    </footer>
+  </div>
 
-    <!-- 册谱 -->
-    <section id="view-book" class="view">
-      <div id="bookWrap" class="scroll-area"></div>
-    </section>
-
-    <!-- 发现 -->
-    <section id="view-discover" class="view">
-      <div id="discoverWrap" class="scroll-area"></div>
-    </section>
-
-    <!-- 我的 -->
-    <section id="view-me" class="view">
-      <div id="meWrap" class="scroll-area"></div>
-    </section>
-  </main>
-
-  <nav class="tabbar" id="tabbar">
-    <button data-view="tree" class="on">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.4"/><circle cx="6" cy="17" r="2.4"/><circle cx="18" cy="17" r="2.4"/><path d="M12 7.4V12M12 12 6 14.6M12 12l6 2.6"/></svg>
-      <span>树谱</span>
-    </button>
-    <button data-view="book">
-      <svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/><path d="M9 4v10"/></svg>
-      <span>册谱</span>
-    </button>
-    <button data-view="discover">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
-      <span>发现</span>
-    </button>
-    <button data-view="me">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
-      <span>我的</span>
-    </button>
-  </nav>
-
-  <!-- 成员详情弹层 -->
-  <div class="sheet-mask" id="memberMask">
-    <div class="sheet" id="sheetMember">
-      <div id="memberBody"></div>
+  <!-- 设置弹层（自绘，不用原生 dialog） -->
+  <div id="mask" class="hidden"></div>
+  <div id="settings-sheet" class="hidden">
+    <div class="sheet-title">设置</div>
+    <label class="field">
+      <span class="field-label">NAS 数据中心地址</span>
+      <input id="inp-server" type="text" placeholder="留空=本机模式（走当前域名，远程域名访问时留空）；或填 http://IP:端口">
+    </label>
+    <label class="field">
+      <span class="field-label">家庭所在城市（天气用）</span>
+      <select id="sel-city"></select>
+    </label>
+    <label class="field">
+      <span class="field-label">倒计时显示范围（主页卡片）</span>
+      <select id="sel-cdwindow">
+        <option value="30">近 1 个月</option>
+        <option value="60">近 2 个月</option>
+        <option value="feb">今年 2 月</option>
+        <option value="90">近 3 个月</option>
+        <option value="180">近半年</option>
+        <option value="365">近 1 年</option>
+        <option value="0">全部</option>
+      </select>
+    </label>
+    <label class="field">
+      <span class="field-label">外观（深浅色）</span>
+      <select id="sel-theme"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
+    </label>
+    <div class="bk-divider">数据备份（对 NAS 数据中心）</div>
+    <div class="bk-row">
+      <button id="btn-export" class="btn">导出备份</button>
+      <button id="btn-import" class="btn">导入备份</button>
+      <input id="inp-backup" type="file" accept=".json,application/json" class="hidden">
     </div>
-  </div>
-
-  <!-- 成员编辑/添加弹层 -->
-  <div class="sheet-mask" id="formMask">
-    <div class="sheet" id="sheetForm">
-      <div id="formBody"></div>
+    <div class="sheet-actions">
+      <button id="btn-test" class="btn">测试连接</button>
+      <button id="btn-save" class="btn primary">保存</button>
+      <button id="btn-cancel" class="btn">取消</button>
     </div>
-  </div>
-
-  <!-- 族谱管理弹层（多族谱切换 / 新增） -->
-  <div class="sheet-mask" id="famMask">
-    <div class="sheet" id="sheetFam">
-      <div id="famBody"></div>
+    <div id="test-result" class="test-result"></div>
+    <div id="bk-status" class="test-result"></div>
+    <div class="bk-divider">软件更新（NAS 端，GitHub Release）</div>
+    <div class="bk-row">
+      <button id="btn-ota-check" class="btn">检查更新</button>
+      <button id="btn-ota-apply" class="btn" disabled>更新</button>
     </div>
-  </div>
-
-  <!-- 中心人物选择弹层（按设备独立） -->
-  <div class="sheet-mask" id="centerMask">
-    <div class="sheet" id="sheetCenter">
-      <div id="centerBody"></div>
+    <div class="bk-row">
+      <button id="btn-ota-log" class="btn">查看日志</button>
+      <button id="btn-ota-cancel" class="btn" hidden>取消更新</button>
     </div>
-  </div>
-
-  <!-- 五服关系表弹层（以中心人物为基准） -->
-  <div class="sheet-mask" id="fuMask">
-    <div class="sheet" id="sheetFu">
-      <div id="fuBody"></div>
+    <div id="ota-status" class="test-result"></div>
+    <div class="bk-divider">手机 APK 安装包（手动下载）</div>
+    <div class="bk-row">
+      <button id="btn-apk-dl" class="btn">下载 APK</button>
     </div>
+    <div id="apk-status" class="test-result"></div>
   </div>
 
-  <!-- 搜索浮层 -->
-  <div class="search-mask" id="searchMask">
-    <div class="search-panel">
-      <div class="search-bar">
-        <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-        <input type="text" id="searchInput" placeholder="搜索姓名 / 辈分字 / 电话 / 备注" autocomplete="off">
-        <button id="searchClose">取消</button>
-      </div>
-      <div class="search-result" id="searchResult"></div>
-    </div>
+  <div id="toast" class="hidden"></div>
+
+  <!-- 黄历术语解释弹层（自绘，风格与设置弹层一致） -->
+  <div id="alm-mask" class="hidden"></div>
+  <div id="alm-sheet" class="hidden">
+    <div class="sheet-title" id="alm-term"></div>
+    <div class="alm-sheet-kind"><span id="alm-kind" class="alm-kind"></span></div>
+    <p id="alm-exp"></p>
+    <div class="sheet-actions"><button id="alm-close" class="btn">关闭</button></div>
   </div>
 
-  <div class="toast" id="toast"></div>
-  <div class="modal-mask" id="modalMask">
-    <div class="modal">
-      <div class="modal-title" id="modalTitle"></div>
-      <div class="modal-msg" id="modalMsg"></div>
-      <div class="modal-btns">
-        <button id="modalCancel">取消</button>
-        <button id="modalOk" class="danger">确定</button>
-      </div>
-    </div>
-  </div>
-  <input type="file" id="importFile" accept=".json,application/json" style="position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01">
-  <input type="file" id="fPhotoFile" accept="image/*" style="position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01">
-  <input type="file" id="fAlbumFile" accept="image/*" multiple style="position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01">
-
-  <div id="photoMask" hidden>
-    <img id="photoBig" alt="">
-    <div id="photoCap"></div>
-  </div>
-  <div class="data-ver" id="dataVer">v1.0.0</div>
-
-  <!-- 集成模式：被小家庭宿主加载时提供 window.XJ（统一服务器配置/应用名）；独立部署时 404 静默跳过 -->
-  <script src="../../js/host.js?v=2.0.0"></script>
-  <script src="js/store.js?v=20261227c"></script>
-  <script src="js/tree.js?v=20261227c"></script>
-  <script src="js/app.js?v=20261228a"></script>
+  <script src="js/lib/lunar.js?v=1.3.0"></script>
+  <script src="js/lib/almanac-dict.js?v=1.6.0"></script>
+  <script src="js/host.js?v=2.1.0"></script>
+  <script src="js/sync.js?v=1.6.0"></script>
+  <script src="js/weather.js?v=1.3.0"></script>
+  <script src="js/widget-data.js?v=1.0.0"></script>
+  <script src="js/home.js?v=20261228b"></script>
 </body>
 </html>

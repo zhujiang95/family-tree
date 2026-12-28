@@ -1,27 +1,13 @@
-# 构建中间产物
-android/build/
-
-# 打包产物（APK 通过 GitHub Releases 分发，不入库）
+# 构建产物
 dist/
-*.idsig
+android/build/
+fpk/*.fpk
 
-# 签名密钥
-*.keystore
-
-# 本地测试产物
-.tmp-crops/
-.tmp-recrop/
-
-# 服务端运行时数据（python server.py 同步写入）
-docker-data/
-
-# fpk 打包同步产物（build-fpk.ps1 由源码生成）
-fpk/app/index.html
-fpk/app/server.py
-fpk/app/css/
-fpk/app/js/
-fpk/app/data/
+# fpk 打包同步出来的 www（源码在项目根，勿提交）
+fpk/app/www/
 fpk/app/ui/images/
 fpk/ICON.PNG
 fpk/ICON_256.PNG
-*.fpk
+
+# Python 编译缓存
+__pycache__/

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 待办清单交互小组件元信息：约 4x3 格，可横向/纵向拉伸；系统每 30 分钟定期刷新。
+     previewLayout 仅 API 31+ 生效（低版本忽略该属性），previewImage 供低版本选择器显示 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="220dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="3"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_todo_layout"
+    android:previewLayout="@layout/widget_todo_layout"
+    android:previewImage="@drawable/widget_preview_todo"
+    android:widgetCategory="home_screen"
+    android:resizeMode="horizontal|vertical"/>

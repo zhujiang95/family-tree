@@ -565,11 +565,21 @@
         (childHTML ? '<div class="book-children">' + childHTML + '</div>' : '') + '</div>';
     }
     var visited = {};
-    var body = '';
-    all.filter(function (p) { return !isBlood(p) && !anchor[p.id]; }).forEach(function (p) {
-      if (visited[p.id]) return;
-      body += unitHTML(p, visited, 0);
-    });
+    // 主姓优先：本姓独立根先渲染成主册正文；外姓独立根（姻亲家族）整体挪到正文之后的
+    // 「关联族人 · 姻亲」附册（外姓姻亲本人若已随配偶挂靠主册，附册中仅显示本人叶子卡片）。
+    // 主姓根为空（如族谱以外姓祖先起头）时保持原顺序全部展示，不拆附册。
+    var mainChar = (S.familyName() || '').trim().charAt(0);
+    var rootList = all.filter(function (p) { return !isBlood(p) && !anchor[p.id]; });
+    function rootIsMain(p) { return !mainChar || (p.name || '').charAt(0) === mainChar; }
+    var mainRoots = mainChar ? rootList.filter(rootIsMain) : rootList;
+    var relRoots = mainChar ? rootList.filter(function (p) { return !rootIsMain(p); }) : [];
+    var body = mainRoots.map(function (p) { return unitHTML(p, visited, 0); }).join('');
+    if (mainRoots.length && relRoots.length) {
+      body += '<div class="book-sub" style="margin:24px 0 14px">—— 关联族人 · 姻亲 ——</div>';
+      body += relRoots.map(function (p) { return unitHTML(p, visited, 0); }).join('');
+    } else if (!mainRoots.length) {
+      body = rootList.map(function (p) { return unitHTML(p, visited, 0); }).join('');
+    }
 
     wrap.innerHTML =
       '<div class="book">' +

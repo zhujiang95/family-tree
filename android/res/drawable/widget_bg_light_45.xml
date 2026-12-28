@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 小组件背景 8 档之一：亮色 45% 不透明（req9.1，opacity=2）。
-     圆角与 widget_bg.xml 一致（18dp），纯色 #F2EFE9 + alpha 73（≈45%） -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <corners android:radius="18dp"/>
-    <solid android:color="#73F2EFE9"/>
-</shape>

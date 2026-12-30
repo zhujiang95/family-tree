@@ -7,7 +7,7 @@
   'use strict';
 
   var S = MF.store;
-  var VERSION = '1.6.0';
+  var VERSION = '1.6.1';
   var ALBUM_MAX = 10;               // 生活相册上限（与 store.js 保持一致）
   var DEATH_UNKNOWN = '0000-00-00'; // 已故但日期不详的占位值
   var PHOTO_MAX_MB = 20;            // 单张照片体积上限（超出给明确提示）

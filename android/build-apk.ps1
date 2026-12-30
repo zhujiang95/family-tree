@@ -54,7 +54,7 @@ if (!(Test-Path $Keystore)) {
     -storepass family123 -keypass family123 `
     -dname "CN=Mini Family" -keyalg RSA -keysize 2048 -validity 10000
 }
-$Apk = Join-Path $Dist 'mini-family-v1.6.0.apk'
+$Apk = Join-Path $Dist 'mini-family-v1.6.1.apk'
 & "$BT\apksigner.bat" sign --ks $Keystore --ks-pass pass:family123 `
     --ks-key-alias family --out $Apk $Aligned
 

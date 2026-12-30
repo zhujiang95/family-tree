@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path      # mini-family/
 $FpkDir = Join-Path $Root 'fpk'
 $Dist = Join-Path $Root 'dist'
-$Version = '1.6.0'
+$Version = '1.6.1'
 $Fnpack = 'D:\dev\Codes\zhujiang.code\.tools\fnpack.exe'
 
 # 1. Sync web assets into fpk/app (server.py serves files next to itself)

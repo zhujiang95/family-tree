@@ -645,6 +645,8 @@ body:not([data-view="tree"]) .topbar-tools { visibility: hidden; pointer-events:
   appearance: none;
 }
 .f-input:focus, .f-textarea:focus { border-color: var(--primary); background: var(--surface); }
+/* 排行下拉：保留原生箭头（.f-input 的 appearance:none 会隐藏 select 箭头） */
+select.f-input { -webkit-appearance: menulist; appearance: auto; padding: 9px 12px; }
 .f-textarea { min-height: 64px; resize: none; }
 .f-row { display: flex; gap: 10px; }
 .f-row .f-field { flex: 1; }

@@ -45,14 +45,25 @@ window.MF = window.MF || {};
         if (isBlood(sp) && p.gender === 'female' && sp.gender === 'male') spouseAnchor[id] = sid;
       });
     });
+    function hostRank(id) { // 宿主优先级：血脉 > 男性 > 女性（双方均非血脉时男方作根，防互挂消失）
+      var x = set[id];
+      return isBlood(x) ? 3 : (x.gender !== 'female' ? 2 : 1);
+    }
     ids.forEach(function (id) {
       var p = set[id];
       if (isBlood(p) || spouseAnchor[id]) return;
       var spouses = (p.spouseIds || []).filter(inSet);
       if (!spouses.length) return;
-      var host = spouses[0], hops = 0;
-      while (spouseAnchor[host] && hops++ < 10) host = spouseAnchor[host]; // 挂靠链追到最终宿主
-      spouseAnchor[id] = host;
+      var host = spouses[0];
+      spouses.forEach(function (s) {
+        if (hostRank(s) > hostRank(host) || (hostRank(s) === hostRank(host) && s < host)) host = s;
+      });
+      // 宿主优先级不低于自己（或同分且 id 更小）才挂靠，否则自成一单元作根
+      if (host !== id && (hostRank(host) > hostRank(id) || (hostRank(host) === hostRank(id) && host < id))) {
+        var hops = 0;
+        while (spouseAnchor[host] && spouseAnchor[host] !== id && host !== id && hops++ < 10) host = spouseAnchor[host]; // 挂靠链追到最终宿主
+        if (host !== id) spouseAnchor[id] = host; // 自挂防护：追回自己时保持根单元
+      }
     });
 
     // 2. 构造家庭单元：{blood, spouses[], children[]}
@@ -105,15 +116,31 @@ window.MF = window.MF || {};
       u.span = Math.max(w, sum);
       return u.span;
     }
-    function place(u, left) {
+    function place(u, left, trail) {
+      trail = trail || {};
+      if (trail[u.blood.id]) return; // 环引用数据防重入
+      trail[u.blood.id] = true;
+      placed[u.blood.id] = true;
       var w = unitWidth(u);
       u.x = left + (u.span - w) / 2;
-      u.y = (S.genOf(u.blood.id) - 1) * ROW;
+      // 姻亲户主（外姓入谱，无父母记录）世代恒为 1，而其孩子按血脉排在第 6~8 世，
+      // 单元若按自身世代落首行会产生纵贯全图的超长连线——对齐到「最高孩子世代 - 1」行；
+      // 正常家庭孩子世代恰为自身 +1，此规则不改变任何既有摆放
+      var maxChildGen = 0;
+      u.children.forEach(function (c) {
+        var cu = unitByBlood[c.id];
+        var cg = S.genOf(cu ? cu.blood.id : c.id);
+        if (cg > maxChildGen) maxChildGen = cg;
+      });
+      u.alignLift = maxChildGen - 1 > S.genOf(u.blood.id); // 世代被提升的姻亲户（如卜宪磊/孙印伦/郑作民）
+      if (!trail.mark) trail.mark = u.alignLift;
+      u.lifted = !!trail.mark; // 整棵姻亲子树标记（收拢阶段整树平移）
+      u.y = (Math.max(S.genOf(u.blood.id), maxChildGen - 1) - 1) * ROW;
       var cx = left;
       u.children.forEach(function (c) {
         var cu = unitByBlood[c.id];
         if (!cu) { leafX[c.id] = cx + CARD_W / 2; cx += CARD_W + SIB_GAP; return; } // 挂靠方血叶占位
-        place(cu, cx);
+        place(cu, cx, trail);
         cx += cu.span + SIB_GAP;
       });
     }
@@ -121,10 +148,43 @@ window.MF = window.MF || {};
     var roots = units.filter(function (u) { return !isBlood(u.blood); });
     if (!roots.length && units.length) roots = [units[0]];
     var leafX = {}; // 挂靠方血叶卡片水平位置（place 阶段记录）
-
-    roots.forEach(function (r) { measure(r); });
+    var placed = {}; // 已放置单元（环引用等异常数据防重复/漏放置）
     var cursor = 0;
-    roots.forEach(function (r) { place(r, cursor); cursor += r.span + SIB_GAP * 2; });
+    function measureAndPlace(u) {
+      if (placed[u.blood.id]) return;
+      measure(u);
+      place(u, cursor);
+      cursor += u.span + SIB_GAP * 2;
+    }
+    roots.forEach(measureAndPlace);
+    // 兜底：异常数据（如父/母环引用）可能让部分单元不属任何根子树，逐个补根放置，
+    // 防止未放置单元坐标为 NaN 导致画布宽度 NaN、缩放卡死
+    units.forEach(measureAndPlace);
+
+    // 4.5 姻亲子树收拢：世代提升的姻亲户（郑/孙/卜家）按根流分配会落在整图最左侧，
+    //     视觉上孤悬主册之外——整棵子树平移到主册所在行的左边界，同多组自右向左依次排开
+    var rowEdge = {};
+    units.forEach(function (u) {
+      if (u.lifted) return;
+      var row = Math.round(u.y / ROW);
+      if (rowEdge[row] === undefined || u.x < rowEdge[row]) rowEdge[row] = u.x;
+    });
+    units.filter(function (u) { return u.alignLift; }).sort(function (a, b) {
+      return b.span - a.span;
+    }).forEach(function (r) {
+      var row = Math.round(r.y / ROW);
+      if (rowEdge[row] === undefined || r.x >= rowEdge[row]) return; // 已在主册带内，无需收拢
+      var dx = rowEdge[row] - SIB_GAP * 2 - (r.x + r.span);
+      (function walk(u) {
+        u.x += dx;
+        u.children.forEach(function (c) {
+          var cu = unitByBlood[c.id];
+          if (!cu) { if (leafX[c.id] !== undefined) leafX[c.id] += dx; }
+          else walk(cu);
+        });
+      })(r);
+      rowEdge[row] = r.x; // walk 已含根自身，r.x 即新位置；下一组继续向左排
+    });
 
     // 5. 输出节点与连线
     var nodes = [];

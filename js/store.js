@@ -151,8 +151,8 @@ window.MF = window.MF || {};
     if (store.meta.dirty === undefined) store.meta.dirty = false; // 旧版 meta 补字段
     // 刷新后恢复「刚清空且未同步」状态（dirty + 空），否则清空会被远端旧数据回灌
     if (store.meta.dirty && store.count() === 0) clearedSinceSync = true;
-    // 族谱注册表迁移 + familyCode 一致性校验（旧数据无注册表/familyCode 时补齐并推送）
-    if (migrateFamilies()) {
+    // 族谱注册表迁移 + familyCode 一致性校验 + 关系环引用自愈（需保存并推送）
+    if (migrateFamilies() || sanitizeRelations()) {
       store.save();
       store.bump();
     }
@@ -332,6 +332,26 @@ window.MF = window.MF || {};
   };
 
   /* ---------- 世代计算 ---------- */
+
+  /* ---------- 关系数据自愈（v1.5.1） ----------
+   * 旧版「添加父亲/母亲」表单会把子女已有父/母的 id 误写为新父母的父/母 id，
+   * 产生「配偶同时是父/母」的环引用（如 妻子.fatherId=丈夫），导致世代错乱、
+   * 树谱 NaN 坐标卡死、册谱整户消失。加载/导入/同步采纳时清除：
+   *   1) 父/母 id 指向本人；2) 父/母 id 指向自己的配偶。
+   * 返回是否清理过（需保存并推送，治愈其他设备上的同源坏数据）。
+   */
+  function sanitizeRelations() {
+    var persons = store.data.persons;
+    var changed = false;
+    Object.keys(persons).forEach(function (id) {
+      var p = persons[id];
+      var sp = Array.isArray(p.spouseIds) ? p.spouseIds : [];
+      if (p.fatherId === id || p.motherId === id) { p.fatherId = ''; p.motherId = ''; changed = true; }
+      if (p.fatherId && sp.indexOf(p.fatherId) >= 0) { p.fatherId = ''; changed = true; }
+      if (p.motherId && sp.indexOf(p.motherId) >= 0) { p.motherId = ''; changed = true; }
+    });
+    return changed;
+  }
 
   store.recompute = function () {
     store.genMap = {};
@@ -583,6 +603,28 @@ window.MF = window.MF || {};
     return fallback();
   };
 
+  /* ---------- 济宁微山当地称呼（v1.6.0） ----------
+   * 标准称呼 → 微山本地叫法，成员详情在标准称呼后追加展示。
+   * 仅收录与标准叫法有差异的称呼；无映射的称呼原样显示。
+   */
+  store.KIN_LOCAL = {
+    '父亲': '爹', '母亲': '娘',
+    '祖父': '爷爷', '祖母': '奶奶',
+    '外祖父': '姥爷', '外祖母': '姥姥',
+    '曾祖父': '老爷爷', '曾祖母': '老奶奶',
+    '外曾祖父': '老姥爷', '外曾祖母': '老姥姥',
+    '高祖父': '老老爷爷', '高祖母': '老老奶奶',
+    '外高祖父': '老老姥爷', '外高祖母': '老老姥姥',
+    '儿子': '小子', '女儿': '闺女',
+    '妻子': '媳妇',
+    '伯父': '大爷', '伯/叔': '大爷/叔',
+    '姑妈': '姑姑', '婶婶': '婶子',
+    '舅妈': '妗子', '姨妈': '姨',
+    '儿媳': '媳妇',
+    '岳父': '老丈人', '岳母': '丈母娘'
+  };
+  store.kinLocal = function (kin) { return store.KIN_LOCAL[kin] || ''; };
+
   /* ---------- 导出 / 导入 ---------- */
 
   store.exportJSON = function () {
@@ -626,6 +668,7 @@ window.MF = window.MF || {};
       store.data.centerId = normalized.centerId; // 本地为空（或已失效）才取导入的视图中心
     }
     migrateFamilies(); // 补齐缺失注册表 / 修正无效 familyCode
+    sanitizeRelations(); // 清理备份中可能携带的关系环引用
     store.save();
     store.recompute();
     store.bump();
@@ -799,13 +842,14 @@ window.MF = window.MF || {};
 
   function adoptRemote(sec) {
     store.data = normalize(sec.data && sec.data.persons ? sec.data : {});
-    // 远端数据可能来自旧版本（无族谱注册表/familyCode）：补齐后把迁移结果推回
+    // 远端数据可能来自旧版本（无族谱注册表/familyCode、含关系环引用）：补齐/自愈后把结果推回
     var migrated = migrateFamilies();
+    var healed = sanitizeRelations();
     store.meta = { ver: sec.ver || genVer(), ts: sec.ts || 0, dirty: false };
     store.save();
     try { localStorage.setItem(META_KEY, JSON.stringify(store.meta)); } catch (e) { /* 忽略 */ }
     store.recompute();
-    if (migrated) store.bump();
+    if (migrated || healed) store.bump();
     if (store.onChange) store.onChange();
   }
 

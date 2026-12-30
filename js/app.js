@@ -7,7 +7,7 @@
   'use strict';
 
   var S = MF.store;
-  var VERSION = '1.5.0';
+  var VERSION = '1.6.0';
   var ALBUM_MAX = 10;               // 生活相册上限（与 store.js 保持一致）
   var DEATH_UNKNOWN = '0000-00-00'; // 已故但日期不详的占位值
   var PHOTO_MAX_MB = 20;            // 单张照片体积上限（超出给明确提示）
@@ -38,6 +38,25 @@
     var a = end.getFullYear() - b.getFullYear();
     if (end.getMonth() < b.getMonth() || (end.getMonth() === b.getMonth() && end.getDate() < b.getDate())) a--;
     return a >= 0 && a < 130 ? a + '岁' : '';
+  }
+  // 排行昵称：order 数值 → 老大/老二/…/老三十（数据层仍存数值，仅展示与选择用）
+  function orderCN(n) {
+    n = Math.min(30, Math.max(1, parseInt(n, 10) || 1));
+    var D = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+    var t;
+    if (n < 10) t = D[n];
+    else if (n === 10) t = '十';
+    else if (n < 20) t = '十' + D[n - 10];
+    else t = D[Math.floor(n / 10)] + '十' + (n % 10 ? D[n % 10] : '');
+    return '老' + t;
+  }
+  function orderOptions(sel) {
+    var cur = Math.min(30, Math.max(1, parseInt(sel, 10) || 1));
+    var h = '';
+    for (var i = 1; i <= 30; i++) {
+      h += '<option value="' + i + '"' + (i === cur ? ' selected' : '') + '>' + orderCN(i) + '</option>';
+    }
+    return h;
   }
   var GEN_CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
   function genCN(g) { return g <= 10 ? GEN_CN[g] : String(g); }
@@ -250,7 +269,11 @@
       items[i].style.transform = 'translateY(' + y + 'px)';
     }
   }
-  function clampScale(s) { return Math.max(0.3, Math.min(2.5, s)); }
+  function clampScale(s) {
+    s = +s;
+    if (!isFinite(s)) return 1; // 异常数据产生 NaN 时兜底，避免缩放被冻结
+    return Math.max(0.3, Math.min(2.5, s));
+  }
   function zoomAt(px, py, ns) {
     var t = treeState.T;
     ns = clampScale(ns);
@@ -528,11 +551,21 @@
     all.forEach(function (p) { inSet[p.id] = true; });
     function isBlood(p) { return (p.fatherId && inSet[p.fatherId]) || (p.motherId && inSet[p.motherId]); }
     // 配偶挂靠：非血脉成员挂首位谱内配偶；双血统夫妻妻随夫（挂靠方在原生家只显示本人卡片）
+    // 宿主优先级：血脉 > 男性 > 女性，同分取 id 较小者 —— 双方均非血脉的夫妻（如姻亲父母
+    // 单独成户）男方作根、女方挂靠，避免互相挂靠导致整户从册谱中消失
+    function hostRank(x) { return isBlood(x) ? 3 : (x.gender !== 'female' ? 2 : 1); }
     var anchor = {};
     all.forEach(function (p) {
       if (isBlood(p)) return;
       var sps = S.spouseList(p).filter(function (sp) { return inSet[sp.id]; });
-      if (sps.length) anchor[p.id] = sps[0].id;
+      if (!sps.length) return;
+      var host = sps[0];
+      sps.forEach(function (s) {
+        if (hostRank(s) > hostRank(host) || (hostRank(s) === hostRank(host) && s.id < host.id)) host = s;
+      });
+      if (host.id !== p.id && (hostRank(host) > hostRank(p) || (hostRank(host) === hostRank(p) && host.id < p.id))) {
+        anchor[p.id] = host.id;
+      }
     });
     all.forEach(function (p) {
       if (!isBlood(p) || anchor[p.id]) return;
@@ -579,6 +612,12 @@
       body += relRoots.map(function (p) { return unitHTML(p, visited, 0); }).join('');
     } else if (!mainRoots.length) {
       body = rootList.map(function (p) { return unitHTML(p, visited, 0); }).join('');
+    }
+    // 兜底：互挂/环引用等异常数据可能让个别家庭不在任何根子树内，补一节避免整户消失
+    var missed = all.filter(function (p) { return !visited[p.id]; });
+    if (missed.length) {
+      body += '<div class="book-sub" style="margin:24px 0 14px">—— 其他族人 ——</div>';
+      body += missed.map(function (p) { return unitHTML(p, visited, 0); }).join('');
     }
 
     wrap.innerHTML =
@@ -1110,13 +1149,15 @@
 
     var centerId = S.CENTER();
     var kin = S.kinship(centerId, id);
+    var kinLoc = S.kinLocal ? S.kinLocal(kin) : '';
+    var kinShow = kinLoc ? kin + '（' + kinLoc + '）' : kin; // 追加济宁微山当地称呼
     var tags = [genderCN(p)];
     if (p.birth) tags.push('生日 ' + p.birth.replace(/-/g, '.'));
     if (ageOf(p)) tags.push(ageOf(p));
-    if (p.order) tags.push('排行第' + p.order);
+    if (p.order) tags.push('排行' + orderCN(p.order));
     var rows = '<div class="m-info-row"><span class="ir-label">姓名</span><span class="ir-val">' + esc(p.name) + '</span></div>' +
       '<div class="m-info-row"><span class="ir-label">性别</span><span class="ir-val">' + genderCN(p) + '</span></div>' +
-      '<div class="m-info-row"><span class="ir-label">世代</span><span class="ir-val">第' + genCN(S.genOf(id)) + '世 · ' + esc(kin) + '</span></div>' +
+      '<div class="m-info-row"><span class="ir-label">世代</span><span class="ir-val">第' + genCN(S.genOf(id)) + '世 · ' + esc(kinShow) + '</span></div>' +
       (p.genWord ? '<div class="m-info-row"><span class="ir-label">辈分字</span><span class="ir-val">' + esc(p.genWord) + '</span></div>' : '') +
       '<div class="m-info-row"><span class="ir-label">生日</span><span class="ir-val">' + fmtDate(p.birth) + '</span></div>' +
       (p.death ? '<div class="m-info-row"><span class="ir-label">逝世</span><span class="ir-val">' + fmtDate(p.death) + '</span></div>' : '') +
@@ -1160,7 +1201,7 @@
       '<div class="m-head ' + p.gender + (p.death ? ' dead' : '') + '">' +
       '<span class="m-avatar' + (p.photo ? ' av-big' : '') + '" id="mAvatar">' + avInner(p) + '</span>' +
       '<div><div class="m-name-row"><span class="m-name">' + esc(p.name) + '</span>' +
-      (id === centerId ? '' : '<span class="m-kin">' + esc(kin) + '</span>') +
+      (id === centerId ? '' : '<span class="m-kin">' + esc(kinShow) + '</span>') +
       (id === centerId ? '<span class="m-kin" style="background:var(--primary-soft);color:var(--primary-deep)">视图中心</span>' : '') +
       '</div><div class="m-tags">' + tags.map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('') + '</div></div>' +
       '</div>' +
@@ -1249,7 +1290,7 @@
           order: p.order || 1,
           birth: p.birth || '',
           death: p.death === DEATH_UNKNOWN ? '' : (p.death || ''),
-          deadUnknown: p.death === DEATH_UNKNOWN,
+          dead: !!p.death, // 已故（含日期不详占位）
           phone: p.phone || '',
           note: p.note || ''
         }
@@ -1266,17 +1307,15 @@
     quickCtx.draft.genWord = val('fqGenWord');
     quickCtx.draft.order = val('fqOrder');
     quickCtx.draft.birth = val('fqBirth');
-    quickCtx.draft.death = $('fqDeath').disabled ? '' : val('fqDeath');
+    quickCtx.draft.death = val('fqDeath');
     var dk = $('fqDeadUnknown');
-    quickCtx.draft.deadUnknown = dk ? dk.checked : false;
+    quickCtx.draft.dead = dk ? dk.checked : false;
     quickCtx.draft.phone = val('fqPhone');
     quickCtx.draft.note = val('fqNote');
   }
 
   function renderQuickEdit() {
     var d = quickCtx.draft;
-    var deadUnknown = d.deadUnknown;
-    var deathVal = deadUnknown ? '' : d.death;
     var relRow = function (label, pid, pickKey) {
       var q = pid ? S.get(pid) : null;
       return '<div class="qe-rel-row"><span class="ir-label">' + label + '</span>' +
@@ -1313,12 +1352,12 @@
       '</div></div>' +
       '</div>' +
       '<div class="f-row">' +
-      '<div class="f-field"><label>排行（同辈第几）</label><input class="f-input" id="fqOrder" type="number" min="1" max="30" value="' + esc(d.order) + '"></div>' +
+      '<div class="f-field"><label>排行（同辈）</label><select class="f-input" id="fqOrder">' + orderOptions(d.order) + '</select></div>' +
       '<div class="f-field"><label>出生日期</label><input class="f-input" id="fqBirth" type="date" value="' + esc(d.birth) + '"></div>' +
       '</div>' +
       '<div class="f-field"><label>逝世日期</label>' +
-      '<input class="f-input" id="fqDeath" type="date" value="' + esc(deathVal) + '">' +
-      '<label class="f-dead-unknown"><input type="checkbox" id="fqDeadUnknown"' + (deadUnknown ? ' checked' : '') + '>已故（日期不详）</label></div>' +
+      '<input class="f-input" id="fqDeath" type="date" value="' + esc(d.death) + '">' +
+      '<label class="f-dead-unknown"><input type="checkbox" id="fqDeadUnknown"' + (d.dead ? ' checked' : '') + '>已故（不填日期 = 日期不详）</label></div>' +
       '<div class="f-field"><label>联系电话</label><input class="f-input" id="fqPhone" type="tel" maxlength="20" value="' + esc(d.phone) + '" placeholder="选填"></div>' +
       '<div class="f-field"><label>备注</label><textarea class="f-textarea" id="fqNote" maxlength="100" placeholder="籍贯、职业、迁居等（选填）">' + esc(d.note) + '</textarea></div>' +
       '<div class="m-sec-title">亲属关系（快捷编辑）</div>' +
@@ -1354,17 +1393,15 @@
         b.classList.add('on', quickCtx.gender === 'female' ? 'female-on' : 'male-on');
       });
     });
-    // 已故日期不详：与完整表单一致，勾选后清空并禁用逝世日期
+    // 已故勾选与完整表单一致：勾选后日期仍可编辑（不填=日期不详），取消勾选清空日期
     var fqDead = $('fqDeadUnknown');
     function syncQuickDeath() {
-      $('fqDeath').disabled = fqDead.checked;
-      if (fqDead.checked) $('fqDeath').value = '';
+      if (!fqDead.checked) $('fqDeath').value = '';
     }
     fqDead.addEventListener('change', syncQuickDeath);
     $('fqDeath').addEventListener('change', function () {
-      if ($('fqDeath').value) { fqDead.checked = false; syncQuickDeath(); }
+      if ($('fqDeath').value) fqDead.checked = true;
     });
-    syncQuickDeath();
 
     $('memberBody').querySelectorAll('[data-qrel]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1627,7 +1664,7 @@
     var p = editing ? S.get(ctx.targetId) : null;
     formPhotoDraft = editing ? (p.photo || '') : '';
     formAlbumDraft = editing && Array.isArray(p.album) ? p.album.slice() : [];
-    var deadUnknown = editing && p.death === DEATH_UNKNOWN;
+    var wasDead = editing && !!p.death; // 有逝世日期（含日期不详占位）即视为已故
     var defaults = {
       name: editing ? p.name : '',
       gender: editing ? p.gender : guessGender(ctx.rel),
@@ -1680,12 +1717,12 @@
       '</div></div>' +
       '</div>' +
       '<div class="f-row">' +
-      '<div class="f-field"><label>排行（同辈第几）</label><input class="f-input" id="fOrder" type="number" min="1" max="30" value="' + defaults.order + '"></div>' +
+      '<div class="f-field"><label>排行（同辈）</label><select class="f-input" id="fOrder">' + orderOptions(defaults.order) + '</select></div>' +
       '<div class="f-field"><label>出生日期</label><input class="f-input" id="fBirth" type="date" value="' + esc(defaults.birth) + '"></div>' +
       '</div>' +
       '<div class="f-field" id="fDeathField"><label>逝世日期</label>' +
-      '<input class="f-input" id="fDeath" type="date" value="' + esc(deadUnknown ? '' : defaults.death) + '">' +
-      '<label class="f-dead-unknown"><input type="checkbox" id="fDeadUnknown"' + (deadUnknown ? ' checked' : '') + '>已故（日期不详）</label></div>' +
+      '<input class="f-input" id="fDeath" type="date" value="' + esc(defaults.death === DEATH_UNKNOWN ? '' : defaults.death) + '">' +
+      '<label class="f-dead-unknown"><input type="checkbox" id="fDeadUnknown"' + (wasDead ? ' checked' : '') + '>已故（不填日期 = 日期不详）</label></div>' +
       '<div class="f-field"><label>联系电话</label><input class="f-input" id="fPhone" type="tel" maxlength="20" value="' + esc(defaults.phone) + '" placeholder="选填"></div>' +
       '<div class="f-field"><label>备注</label><textarea class="f-textarea" id="fNote" maxlength="100" placeholder="籍贯、职业、迁居等（选填）">' + esc(defaults.note) + '</textarea></div>' +
       '<button class="btn primary block f-submit" id="fSubmit">' + (editing ? '保存修改' : '确认添加') + '</button>';
@@ -1723,15 +1760,14 @@
       }
     });
     var fDead = $('fDeadUnknown');
+    // 已故勾选不再清日期：勾选后日期仍可编辑（不填=日期不详）；取消勾选=在世，清空日期；填日期自动勾选
     function syncDeathField() {
-      $('fDeath').disabled = fDead.checked;
-      if (fDead.checked) $('fDeath').value = '';
+      if (!fDead.checked) $('fDeath').value = '';
     }
     fDead.addEventListener('change', syncDeathField);
     $('fDeath').addEventListener('change', function () {
-      if ($('fDeath').value) { fDead.checked = false; syncDeathField(); }
+      if ($('fDeath').value) fDead.checked = true;
     });
-    syncDeathField();
     $('fSubmit').addEventListener('click', function () {
       submitForm(gender);
     });
@@ -1789,8 +1825,10 @@
 
     var newId;
     if (rel === 'father' || rel === 'mother') {
-      patch.fatherId = rel === 'father' ? '' : (target.fatherId || '');
-      patch.motherId = rel === 'mother' ? '' : (target.motherId || '');
+      // 新父母的父母未知，必须留空：旧版误填 target.fatherId/motherId，
+      // 会把新配偶写成「子女父/母的孩子」（如母亲 fatherId=其丈夫），形成环引用
+      patch.fatherId = '';
+      patch.motherId = '';
       newId = S.add(patch);
       if (rel === 'father') {
         S.update(targetId, { fatherId: newId });

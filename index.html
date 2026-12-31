@@ -9,7 +9,7 @@
   <!-- 暗夜模式：先加载主题脚本（恢复上次主题，避免闪烁），再叠加暗色变量覆盖 -->
   <script src="../../js/theme.js"></script>
   <!-- 独立打开时宿主脚本 404，由模块内 js/theme.js 兜底（幂等，不重复接线） -->
-  <script src="js/theme.js?v=20261230a"></script>
+  <script src="js/theme.js?v=20261231a"></script>
   <link rel="stylesheet" href="../../css/theme-dark.css?v=1.0.1">
 </head>
 <body data-view="tree">
@@ -162,16 +162,13 @@
   <input type="file" id="fPhotoFile" accept="image/*" style="position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01">
   <input type="file" id="fAlbumFile" accept="image/*" multiple style="position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01">
 
-  <div id="photoMask" hidden>
-    <img id="photoBig" alt="">
-    <div id="photoCap"></div>
-  </div>
   <div class="data-ver" id="dataVer">v1.0.0</div>
 
   <!-- 集成模式：被小家庭宿主加载时提供 window.XJ（统一服务器配置/应用名）；独立部署时 404 静默跳过 -->
   <script src="../../js/host.js?v=2.0.0"></script>
-  <script src="js/store.js?v=20261230a"></script>
-  <script src="js/tree.js?v=20261229i"></script>
-  <script src="js/app.js?v=20261230b"></script>
+  <script src="js/store.js?v=20261231a"></script>
+  <script src="js/tree.js?v=20261231a"></script>
+  <script src="../../js/imgviewer.js?v=1.0.0"></script>
+  <script src="js/app.js?v=20261231a"></script>
 </body>
 </html>

@@ -259,7 +259,9 @@ window.MF = window.MF || {};
     var p = store.get(id);
     if (!p) return;
     delete store.data.persons[id];
-    var all = store.all();
+    // 跨族谱清理：store.all() 只返回当前族谱成员，须全量遍历 persons（含其他族谱），
+    // 否则其他族谱里会残留指向该 id 的孤儿父子/配偶引用
+    var all = Object.keys(store.data.persons).map(function (k) { return store.data.persons[k]; });
     for (var i = 0; i < all.length; i++) {
       var q = all[i];
       var dirty = false;
@@ -691,13 +693,6 @@ window.MF = window.MF || {};
     migrateFamilies(); // 补齐注册表与 familyCode（旧备份/示例数据）
     store.save();
     store.recompute();
-    store.bump();
-  };
-
-  store.setFamilyName = function (name) {
-    store.data.familyName = name || '我的家族';
-    store.data.demo = false;
-    store.save();
     store.bump();
   };
 

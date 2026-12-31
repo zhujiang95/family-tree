@@ -7,7 +7,7 @@
   'use strict';
 
   var S = MF.store;
-  var VERSION = '1.6.1';
+  var VERSION = '1.6.2';
   var ALBUM_MAX = 10;               // 生活相册上限（与 store.js 保持一致）
   var DEATH_UNKNOWN = '0000-00-00'; // 已故但日期不详的占位值
   var PHOTO_MAX_MB = 20;            // 单张照片体积上限（超出给明确提示）
@@ -650,7 +650,7 @@
       '<svg width="76" height="76" viewBox="0 0 76 76">' +
       '<circle cx="38" cy="38" r="30" fill="none" stroke="' + getVar('--male-bg') + '" stroke-width="11"/>' +
       '<circle cx="38" cy="38" r="30" fill="none" stroke="' + getVar('--male') + '" stroke-width="11" stroke-dasharray="' + (C * st.male / st.total) + ' ' + C + '" stroke-linecap="round" transform="rotate(-90 38 38)"/>' +
-      '<text x="38" y="43" text-anchor="middle" font-size="15" font-weight="700" fill="#2e2a22">' + st.total + '</text>' +
+      '<text x="38" y="43" text-anchor="middle" font-size="15" font-weight="700" fill="var(--ink)">' + st.total + '</text>' +
       '</svg>';
     var maxGen = 0;
     var genCounts = {};
@@ -1249,11 +1249,15 @@
       });
     });
     var mav = $('mAvatar');
-    if (mav && p.photo) mav.addEventListener('click', function () { openPhotoViewer(p.photo, p.name); });
+    if (mav && p.photo) mav.addEventListener('click', function () {
+      window.XJImgViewer.open([{ dataUrl: p.photo, name: p.name, category: '头像' }]);
+    });
     body.querySelectorAll('[data-album-idx]').forEach(function (t) {
       t.addEventListener('click', function () {
         var i = parseInt(t.dataset.albumIdx, 10);
-        openPhotoViewer(album[i], p.name + ' · ' + (i + 1) + '/' + album.length);
+        window.XJImgViewer.open(album.map(function (src) {
+          return { dataUrl: src, name: p.name, category: '生活相册' };
+        }), i);
       });
     });
     openSheet('memberMask');
@@ -1526,6 +1530,8 @@
           S.update(sid, { spouseIds: o.spouseIds.filter(function (x) { return x !== id; }) });
         }
       });
+      // 父母都在册时联动二人配偶关系（与表单流程一致；linkSpouse 幂等，已互为配偶则不重复写）
+      if (quickCtx.fatherId && quickCtx.motherId) linkSpouse(quickCtx.fatherId, quickCtx.motherId);
       quickCtx = null;
       refreshViewsAfterEdit();
       openMember(id); // 回到详情视图（详情/图谱/称呼等随渲染取最新数据）
@@ -1642,15 +1648,6 @@
       html += '<button type="button" class="f-album-add" id="fAlbumAdd">＋</button>';
     }
     grid.innerHTML = html;
-  }
-
-  // 照片放大查看（全屏浮层，点击任意处关闭）
-  function openPhotoViewer(src, caption) {
-    $('photoBig').src = src;
-    $('photoCap').textContent = caption || '';
-    var m = $('photoMask');
-    m.hidden = false;
-    requestAnimationFrame(function () { m.classList.add('show'); });
   }
 
   var REL_TITLE = {
@@ -1984,11 +1981,6 @@
           updateAlbumUI();
         });
       });
-    });
-    $('photoMask').addEventListener('click', function () {
-      var m = $('photoMask');
-      m.classList.remove('show');
-      setTimeout(function () { m.hidden = true; $('photoBig').src = ''; }, 220);
     });
     // 仅首次运行自动载入示例家族；已用过/清空过的设备即使数据为空也保持空，
     // 避免「清空后刷新又出现示例数据」的误会（载示例不置 clearedSinceSync，与同步逻辑互不干扰）

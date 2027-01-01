@@ -7,7 +7,7 @@
   'use strict';
 
   var S = MF.store;
-  var VERSION = '1.6.2';
+  var VERSION = '1.6.3';
   var ALBUM_MAX = 10;               // 生活相册上限（与 store.js 保持一致）
   var DEATH_UNKNOWN = '0000-00-00'; // 已故但日期不详的占位值
   var PHOTO_MAX_MB = 20;            // 单张照片体积上限（超出给明确提示）
@@ -39,9 +39,11 @@
     if (end.getMonth() < b.getMonth() || (end.getMonth() === b.getMonth() && end.getDate() < b.getDate())) a--;
     return a >= 0 && a < 130 ? a + '岁' : '';
   }
-  // 排行昵称：order 数值 → 老大/老二/…/老三十（数据层仍存数值，仅展示与选择用）
+  // 排行昵称：order 数值 → 老大/老二/…/老三十（数据层仍存数值，仅展示与选择用）；
+  // 第一名固定「老大」不叫「老一」（2027-01-01 需求一），其余数字规则不变
   function orderCN(n) {
     n = Math.min(30, Math.max(1, parseInt(n, 10) || 1));
+    if (n === 1) return '老大';
     var D = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
     var t;
     if (n < 10) t = D[n];

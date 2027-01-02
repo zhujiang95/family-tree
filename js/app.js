@@ -331,6 +331,8 @@
   var downInfo = null;
   var downNode = null;
   var moved = 0;
+  var tapCandidate = null; // pointerup 登记的轻点候选 {id,t}，由随后的 click 消费（防开层穿透）
+  var lastOpen = { id: '', t: 0 }; // openMember 去抖：同成员 400ms 内重复调用直接忽略
 
   vp.addEventListener('pointerdown', function (e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -383,13 +385,28 @@
     delete pointers[e.pointerId];
     if (Object.keys(pointers).length < 2) pinch = null;
     if (!Object.keys(pointers).length) vp.classList.remove('dragging');
-    if (wasTap && downNode) {
-      openMember(downNode.dataset.id);
-    }
+    // v1.7.0 修复"单击成员随机弹删除/设为中心/展示分支"：
+    // 原实现在 pointerup 里直接 openMember()，弹层当场插入并盖在手指下方，
+    // 浏览器随后补发的 click 会命中弹层里同位置的按钮（删除/设为中心/仅看此支）→ 一次单击三种结果。
+    // 改为只登记"轻点候选"，由随后的 click 打开弹层（click 时本次手势已结束，不再穿透）。
+    tapCandidate = (wasTap && downNode) ? { id: downNode.dataset.id, t: Date.now() } : null;
     downNode = null;
   }
   vp.addEventListener('pointerup', pointerDone);
-  vp.addEventListener('pointercancel', pointerDone);
+  vp.addEventListener('pointercancel', function (e) {
+    pointerDone(e);
+    tapCandidate = null; // 手势被打断不会再补发 click，清掉候选防误开
+  });
+
+  // 轻点开层：pointerup 登记后 600ms 内的 click 才算这次轻点（拖动/缩放/长按不触发）
+  vp.addEventListener('click', function (e) {
+    var cand = tapCandidate;
+    tapCandidate = null;
+    if (!cand) return;
+    if (Date.now() - cand.t > 600) return;
+    if (e.target.closest && e.target.closest('.zoom-ctrl, .fab-col')) return;
+    openMember(cand.id);
+  });
 
   /* ---------- 筛选 / 模式 ---------- */
 
@@ -874,7 +891,9 @@
   /* ================= 节点点击绑定 ================= */
 
   function bindNodeTaps(root) {
-    root.querySelectorAll('[data-id]').forEach(function (el) {
+    // v1.7.0：只绑近亲视图的成员卡（.pcard），不再泛绑 [data-id]——
+    // 树节点 .tnode 由画布 pointerup + click 统一处理，泛绑会导致同一次单击开层两次
+    root.querySelectorAll('.pcard[data-id]').forEach(function (el) {
       el.addEventListener('click', function () { openMember(el.dataset.id); });
     });
     root.querySelectorAll('.pcard.add').forEach(function (el) {
@@ -1140,9 +1159,16 @@
     openSheet('fuMask');
   }
 
+  // 弹层动作按钮守卫：开层后 350ms 内忽略点击（双保险，防任何来源的合成点击穿透到按钮上）
+  var sheetOpenedAt = 0;
+
   function openMember(id) {
     var p = S.get(id);
     if (!p) return;
+    // 去抖：pointerup+click 双路径/快速连点都可能重复调用，同成员 400ms 内只开一次
+    var now = Date.now();
+    if (lastOpen.id === id && now - lastOpen.t < 400) return;
+    lastOpen = { id: id, t: now };
     quickCtx = null; // 离开快速编辑态（正常详情/重入均重置）
     treeState.selId = id;
     document.querySelectorAll('.tnode.sel').forEach(function (el) { el.classList.remove('sel'); });
@@ -1215,6 +1241,7 @@
     var body = $('memberBody');
     body.querySelectorAll('[data-act]').forEach(function (b) {
       b.addEventListener('click', function () {
+        if (Date.now() - sheetOpenedAt < 350) return; // 开层瞬间的穿透点击直接丢弃
         var act = b.dataset.act;
         if (act === 'quickedit') {
           openQuickEdit(id); // 同一弹层内切换为快速编辑，不关弹窗
@@ -1263,6 +1290,7 @@
       });
     });
     openSheet('memberMask');
+    sheetOpenedAt = Date.now(); // 守卫起点：350ms 内的动作按钮点击视为开层穿透
   }
 
   /* ================= 快速编辑（成员弹层内联，v1.5.0） =================
